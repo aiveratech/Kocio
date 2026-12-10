@@ -1024,6 +1024,25 @@ class _StudentHomeState extends State<StudentHome> {
     coach.dispose(); feedback.dispose(); action.dispose();
   }
 
+  Future<void> _deleteCoachFeedback(int index) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Geri bildirim silinsin mi?'),
+        content: const Text('Bu kayıt öğrenci cihazından kaldırılacak.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Sil')),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      setState(() => coachFeedbacks.removeAt(index));
+      _save();
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Geri bildirim silindi.')));
+    }
+  }
+
   String _buildProgressReport() {
     final completedWeek = weekPlan.where((e) => e.done).length;
     final latestExams = exams.take(3).toList();
@@ -1121,7 +1140,13 @@ class _StudentHomeState extends State<StudentHome> {
       const Card(child: Padding(padding: EdgeInsets.all(14), child: Text('Henüz koç geri bildirimi yok.', style: TextStyle(color: Colors.blueGrey))))
     else
       ...coachFeedbacks.take(5).map((entry) => Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [const Icon(Icons.verified_user_outlined, color: blue, size: 18), const SizedBox(width: 7), Expanded(child: Text(entry.coach, style: const TextStyle(color: navy, fontWeight: FontWeight.w900))), Text(entry.date.length >= 10 ? entry.date.substring(0, 10) : entry.date, style: const TextStyle(color: Colors.blueGrey, fontSize: 11))]),
+        Row(children: [
+          const Icon(Icons.verified_user_outlined, color: blue, size: 18),
+          const SizedBox(width: 7),
+          Expanded(child: Text(entry.coach, style: const TextStyle(color: navy, fontWeight: FontWeight.w900))),
+          Text(entry.date.length >= 10 ? entry.date.substring(0, 10) : entry.date, style: const TextStyle(color: Colors.blueGrey, fontSize: 11)),
+          IconButton(tooltip: 'Geri bildirimi sil', visualDensity: VisualDensity.compact, onPressed: () => _deleteCoachFeedback(coachFeedbacks.indexOf(entry)), icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 19)),
+        ]),
         const SizedBox(height: 8), Text(entry.feedback),
         if (entry.nextAction.isNotEmpty) ...[const Divider(height: 18), const Text('SONRAKİ ADIM', style: TextStyle(color: blue, fontSize: 10, fontWeight: FontWeight.w900)), const SizedBox(height: 4), Text(entry.nextAction, style: const TextStyle(color: navy))],
       ])))),
