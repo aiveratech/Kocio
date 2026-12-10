@@ -29,12 +29,12 @@ jobs:
       - name: Analyze
         working-directory: build_app
         run: flutter analyze lib --no-fatal-infos
-      - name: Build debug APK
+      - name: Build release APK
         working-directory: build_app
-        run: flutter build apk --debug
+        run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
-          name: KOCIO-Flutter-Android-debug
-          path: build_app/build/app/outputs/flutter-apk/app-debug.apk
+          name: KOCIO-Flutter-Android-release
+          path: build_app/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
