@@ -187,6 +187,21 @@ class _StudentHomeState extends State<StudentHome> {
     if (pendingTasks > 0) return 'Bugün ${pendingTasks} tamamlanmamış görevin var. En kısa ve en önemli görevden başlayarak ilerle.';
     return 'Çalışma düzenin dengeli görünüyor. İstikrarı koru ve yeni deneme sonuçlarını düzenli kaydet.';
   }
+  void _openDailyRecovery() {
+    setState(() => tab = 1);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Önce en önemli iki günlük görevi tamamla; kalanları ardından yeniden planla.')),
+    );
+  }
+
+  String get coachingImpact {
+    if (pendingTasks >= 3) return 'Beklenen kazanım: görev birikimini azaltmak ve bugünkü çalışma yükünü kontrol altına almak.';
+    if (mostDecliningSubject != null) return 'Beklenen kazanım: düşüş görülen derste yanlışları belirleyip net kaybını durdurmaya odaklanmak.';
+    if (criticalTopic != null) return 'Beklenen kazanım: eksik konudaki temel kazanımları güçlendirerek yeni sorulara hazırlık yapmak.';
+    if (pendingWeekEntries >= 3) return 'Beklenen kazanım: haftalık iş yükünü daha dengeli dağıtmak.';
+    return 'Beklenen kazanım: çalışma düzenini korumak ve ilerlemeyi istikrarlı sürdürmek.';
+  }
+
   void _addCoachingAction() {
     final trend = mostDecliningSubject;
     final topic = criticalTopic ?? weakestTopic;
@@ -436,6 +451,17 @@ class _StudentHomeState extends State<StudentHome> {
           ]),
           const SizedBox(height: 8),
           Text(coachingIntervention, style: const TextStyle(color: navy, height: 1.35)),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: const Color(0xFFF1F6FF), borderRadius: BorderRadius.circular(14)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('NEDEN BU ÖNERİ?', style: TextStyle(color: blue, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: .5)),
+              const SizedBox(height: 4),
+              Text(coachingImpact, style: const TextStyle(color: navy, fontSize: 12, height: 1.35)),
+            ]),
+          ),
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 6, children: [
             Chip(avatar: const Icon(Icons.pending_actions, size: 16), label: Text('$pendingTasks bekleyen günlük görev')),
@@ -443,9 +469,9 @@ class _StudentHomeState extends State<StudentHome> {
           ]),
           const SizedBox(height: 6),
           SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
-            onPressed: _addCoachingAction,
-            icon: const Icon(Icons.playlist_add_check),
-            label: const Text('Öneriyi bugünkü plana ekle · 35 dk'),
+            onPressed: pendingTasks >= 3 ? _openDailyRecovery : _addCoachingAction,
+            icon: Icon(pendingTasks >= 3 ? Icons.checklist : Icons.playlist_add_check),
+            label: Text(pendingTasks >= 3 ? 'Günlük görevleri önceliklendir' : 'Öneriyi bugünkü plana ekle · 35 dk'),
           )),
         ]),
       ),
