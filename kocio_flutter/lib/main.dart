@@ -190,12 +190,39 @@ class _StudentHomeState extends State<StudentHome> {
   Future<void> _openMore() async {
     final choice = await showModalBottomSheet<int>(
       context: context,
+      isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(leading: const Icon(Icons.calendar_view_week, color: blue), title: const Text('Haftalık program'), subtitle: const Text('Günlere göre ders ve görev planla'), onTap: () => Navigator.pop(context, 6)),
-        ListTile(leading: const Icon(Icons.menu_book_outlined, color: blue), title: const Text('Konu takibi'), subtitle: const Text('Ders ve konu ilerlemeni yönet'), onTap: () => Navigator.pop(context, 4)),
-        ListTile(leading: const Icon(Icons.timer_outlined, color: blue), title: const Text('Odak sayacı'), subtitle: const Text('Pomodoro ve haftalık hedef'), onTap: () => Navigator.pop(context, 5)),
-      ])),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            ListTile(
+              minVerticalPadding: 14,
+              leading: const CircleAvatar(backgroundColor: Color(0xFFE8F0FF), child: Icon(Icons.calendar_view_week, color: blue)),
+              title: const Text('Haftalık program', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: const Text('Günlere göre ders ve görev planla'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.pop(sheetContext, 6),
+            ),
+            ListTile(
+              minVerticalPadding: 14,
+              leading: const CircleAvatar(backgroundColor: Color(0xFFE8F0FF), child: Icon(Icons.menu_book_outlined, color: blue)),
+              title: const Text('Konu takibi'),
+              subtitle: const Text('Ders ve konu ilerlemeni yönet'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.pop(sheetContext, 4),
+            ),
+            ListTile(
+              minVerticalPadding: 14,
+              leading: const CircleAvatar(backgroundColor: Color(0xFFE8F0FF), child: Icon(Icons.timer_outlined, color: blue)),
+              title: const Text('Odak sayacı'),
+              subtitle: const Text('Pomodoro ve haftalık hedef'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.pop(sheetContext, 5),
+            ),
+          ]),
+        ),
+      ),
     );
     if (choice != null && mounted) setState(() => tab = choice);
   }
