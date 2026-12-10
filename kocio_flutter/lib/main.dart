@@ -44,6 +44,15 @@ class ExamRecord {
   factory ExamRecord.fromJson(Map<String, dynamic> j) => ExamRecord(j['name'], j['date'], j['correct'], j['wrong'], j['empty']);
 }
 
+class TopicProgress {
+  TopicProgress(this.subject, this.topic, this.percent, {this.completed = false});
+  String subject, topic;
+  int percent;
+  bool completed;
+  Map<String, dynamic> toJson() => {'subject': subject, 'topic': topic, 'percent': percent, 'completed': completed};
+  factory TopicProgress.fromJson(Map<String, dynamic> j) => TopicProgress(j['subject'], j['topic'], j['percent'], completed: j['completed'] ?? false);
+}
+
 class StudentHome extends StatefulWidget {
   const StudentHome({super.key});
   @override
@@ -61,6 +70,12 @@ class _StudentHomeState extends State<StudentHome> {
   ];
   List<String> notes = ['Bugün hedefim 3 saat verimli çalışmak.'];
   List<ExamRecord> exams = [];
+  List<TopicProgress> topics = [
+    TopicProgress('Türkçe', 'Paragrafta anlam', 70),
+    TopicProgress('Matematik', 'Problemler', 35),
+    TopicProgress('Tarih', 'Osmanlı kültür ve medeniyet', 55),
+    TopicProgress('Coğrafya', 'Türkiye’nin iklimi', 20),
+  ];
   final noteController = TextEditingController();
   final examController = TextEditingController(text: 'Haftalık Genel Deneme');
   final correctController = TextEditingController();
@@ -81,6 +96,8 @@ class _StudentHomeState extends State<StudentHome> {
       if (n != null) notes = List<String>.from(jsonDecode(n));
       final e = p.getString('exams');
       if (e != null) exams = (jsonDecode(e) as List).map((x) => ExamRecord.fromJson(x)).toList();
+      final tp = p.getString('topics');
+      if (tp != null) topics = (jsonDecode(tp) as List).map((x) => TopicProgress.fromJson(x)).toList();
       loaded = true;
     });
   }
@@ -90,6 +107,7 @@ class _StudentHomeState extends State<StudentHome> {
     await p.setString('tasks', jsonEncode(tasks.map((e) => e.toJson()).toList()));
     await p.setString('notes', jsonEncode(notes));
     await p.setString('exams', jsonEncode(exams.map((e) => e.toJson()).toList()));
+    await p.setString('topics', jsonEncode(topics.map((e) => e.toJson()).toList()));
   }
   int get completed => tasks.where((e) => e.done).length;
   int get minutes => tasks.where((e) => e.done).fold(0, (s, e) => s + e.minutes);
@@ -103,7 +121,7 @@ class _StudentHomeState extends State<StudentHome> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [_dashboard(), _plan(), _analysis(), _notes()];
+    final pages = [_dashboard(), _plan(), _analysis(), _notes(), _topics()];
     return Scaffold(
       appBar: AppBar(
         title: Row(children: [
@@ -121,6 +139,7 @@ class _StudentHomeState extends State<StudentHome> {
           NavigationDestination(icon: Icon(Icons.checklist_rtl), label: 'Planım'),
           NavigationDestination(icon: Icon(Icons.analytics_outlined), label: 'Denemeler'),
           NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Koç notları'),
+          NavigationDestination(icon: Icon(Icons.menu_book_outlined), label: 'Konular'),
         ],
       ),
     );
@@ -148,6 +167,8 @@ class _StudentHomeState extends State<StudentHome> {
     _sectionTitle('Bugünün çalışma planı', onTap: () => setState(() => tab = 1)),
     ...tasks.take(3).map((t) => _taskTile(t)),
     const SizedBox(height: 12),
+    _sectionTitle('Konu takibi', onTap: () => setState(() => tab = 4)),
+    Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${topics.where((t) => t.completed).length}/${topics.length} konu tamamlandı', style: const TextStyle(fontWeight: FontWeight.bold, color: navy)), const SizedBox(height: 8), LinearProgressIndicator(value: topics.isEmpty ? 0 : topics.fold<int>(0, (a, t) => a + t.percent) / (topics.length * 100)), const SizedBox(height: 6), Text('Ortalama konu ilerlemesi %${topics.isEmpty ? 0 : (topics.fold<int>(0, (a, t) => a + t.percent) / topics.length).round()}', style: const TextStyle(color: Colors.blueGrey, fontSize: 12))])),
     _sectionTitle('Son deneme', onTap: () => setState(() => tab = 2)),
     Card(child: Padding(padding: const EdgeInsets.all(16), child: exams.isEmpty ? const Text('Henüz deneme kaydı yok. İlk denemeni ekleyebilirsin.') : Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(exams.first.name, style: const TextStyle(fontWeight: FontWeight.bold)), Text('${exams.first.net.toStringAsFixed(2)} net', style: const TextStyle(color: blue, fontWeight: FontWeight.w900, fontSize: 20))]))),
   ]);
@@ -162,7 +183,33 @@ class _StudentHomeState extends State<StudentHome> {
     const SizedBox(height: 12),
     ...tasks.map((t) => _taskTile(t)),
     const SizedBox(height: 10),
-    OutlinedButton.icon(onPressed: () { setState(() => tasks.add(StudyTask('Yeni çalışma görevi', 'Genel', 30))); _save(); }, icon: const Icon(Icons.add), label: const Text('Görev ekle')),
+    OutlinedButton.icon(onPressed: _addTask, icon: const Icon(Icons.add), label: const Text('Görev ekle')),
+  ]);
+
+  Future<void> _addTask() async {
+    final title = TextEditingController();
+    final subject = TextEditingController();
+    final duration = TextEditingController(text: '30');
+    final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(title: const Text('Çalışma görevi ekle'), content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: title, decoration: const InputDecoration(labelText: 'Görev adı')), TextField(controller: subject, decoration: const InputDecoration(labelText: 'Ders')), TextField(controller: duration, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Dakika'))]), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Ekle'))]));
+    if (ok == true && title.text.trim().isNotEmpty && mounted) { setState(() => tasks.add(StudyTask(title.text.trim(), subject.text.trim().isEmpty ? 'Genel' : subject.text.trim(), (int.tryParse(duration.text) ?? 30).clamp(5, 600)))); _save(); }
+    title.dispose(); subject.dispose(); duration.dispose();
+  }
+
+  Future<void> _addTopic() async {
+    final subject = TextEditingController();
+    final topic = TextEditingController();
+    final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(title: const Text('Konu ekle'), content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: subject, decoration: const InputDecoration(labelText: 'Ders')), TextField(controller: topic, decoration: const InputDecoration(labelText: 'Konu'))]), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Ekle'))]));
+    if (ok == true && subject.text.trim().isNotEmpty && topic.text.trim().isNotEmpty && mounted) { setState(() => topics.add(TopicProgress(subject.text.trim(), topic.text.trim(), 0))); _save(); }
+    subject.dispose(); topic.dispose();
+  }
+
+  Widget _topics() => ListView(padding: const EdgeInsets.all(16), children: [
+    _sectionTitle('Konu takip sistemi'),
+    const Text('Her konunun öğrenme düzeyini güncelle. İlerlemen cihazına kaydedilir.', style: TextStyle(color: Colors.blueGrey)),
+    const SizedBox(height: 12),
+    ...topics.map((t) => Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(t.subject, style: const TextStyle(color: blue, fontSize: 12, fontWeight: FontWeight.bold)), Text(t.topic, style: const TextStyle(color: navy, fontWeight: FontWeight.w800, fontSize: 16))])), Text('%${t.percent}', style: const TextStyle(color: navy, fontWeight: FontWeight.w900, fontSize: 18)), IconButton(tooltip: 'Konuyu sil', onPressed: () { setState(() => topics.remove(t)); _save(); }, icon: const Icon(Icons.delete_outline, color: Colors.blueGrey))]), const SizedBox(height: 8), LinearProgressIndicator(value: t.percent / 100, minHeight: 7, borderRadius: BorderRadius.circular(8)), Slider(value: t.percent.toDouble(), min: 0, max: 100, divisions: 20, label: '%${t.percent}', onChanged: (v) => setState(() => t.percent = v.round()), onChangeEnd: (_) => _save()), CheckboxListTile(contentPadding: EdgeInsets.zero, dense: true, value: t.completed, title: const Text('Bu konuyu tamamladım'), onChanged: (v) { setState(() { t.completed = v ?? false; if (t.completed) t.percent = 100; }); _save(); })]))),
+    const SizedBox(height: 8),
+    OutlinedButton.icon(onPressed: _addTopic, icon: const Icon(Icons.add), label: const Text('Konu ekle')),
   ]);
 
   Widget _analysis() => ListView(padding: const EdgeInsets.all(16), children: [
@@ -188,6 +235,10 @@ class _StudentHomeState extends State<StudentHome> {
     const SizedBox(height: 16),
     _sectionTitle('Deneme geçmişim'),
     if (exams.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(18), child: Text('Henüz deneme kaydı yok.'))),
+    if (exams.isNotEmpty) ...[
+      _sectionTitle('Net gelişim grafiği'),
+      Card(child: Padding(padding: const EdgeInsets.all(14), child: SizedBox(height: 150, child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: exams.take(7).toList().reversed.map((e) { final maxNet = exams.take(7).fold<double>(1, (m, x) => x.net > m ? x.net : m); return Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [Text(e.net.toStringAsFixed(0), style: const TextStyle(fontSize: 10, color: navy)), const SizedBox(height: 4), Container(height: (e.net / maxNet * 100).clamp(4, 100), decoration: BoxDecoration(color: blue, borderRadius: BorderRadius.circular(6))), const SizedBox(height: 5), Text(e.date.substring(5), style: const TextStyle(fontSize: 9, color: Colors.blueGrey))]))); }).toList()))),
+    ],
     ...exams.map((e) => Card(child: ListTile(title: Text(e.name, style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('${e.date} · D ${e.correct} / Y ${e.wrong} / B ${e.empty}'), trailing: Text(e.net.toStringAsFixed(2), style: const TextStyle(color: blue, fontWeight: FontWeight.w900, fontSize: 18))))),
   ]);
 
