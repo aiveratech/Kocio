@@ -213,8 +213,10 @@ class _StudentHomeState extends State<StudentHome> {
     trends.sort((a, b) => a.change.compareTo(b.change));
     return trends;
   }
-  SubjectTrend? get mostDecliningSubject =>
-      subjectTrends.where((t) => t.change < -0.005).firstOrNull;
+  SubjectTrend? get mostDecliningSubject {
+    final declining = subjectTrends.where((t) => t.change < -0.005).toList();
+    return declining.isEmpty ? null : declining.first;
+  }
   double get averageTopicProgress => topics.isEmpty
       ? 0
       : topics.fold<int>(0, (sum, t) => sum + t.percent) / topics.length;
