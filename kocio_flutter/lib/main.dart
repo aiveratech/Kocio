@@ -791,6 +791,37 @@ class _StudentHomeState extends State<StudentHome> {
     );
   }
 
+
+  Future<void> _rebalanceWeekPlan() async {
+    const days = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+    final pending = weekPlan.where((e) => !e.done).toList();
+    if (pending.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Yeniden dağıtılacak tamamlanmamış görev yok.')));
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Programı yeniden dengele'),
+        content: Text('${pending.length} tamamlanmamış görev, seçili gün olan $selectedDay başlangıç alınarak haftaya dağıtılacak. Tamamlanan görevlerin korunacak.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Yeniden dağıt')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final start = days.indexOf(selectedDay).clamp(0, 6);
+    setState(() {
+      for (var i = 0; i < pending.length; i++) {
+        pending[i].day = days[(start + i) % days.length];
+      }
+      selectedDay = days[start];
+    });
+    await _save();
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${pending.length} görev haftalık programa yeniden dağıtıldı.')));
+  }
+
   Widget _weeklyPlanner() {
     const days = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
     final dayItems = weekPlan.where((e) => e.day == selectedDay).toList();
@@ -819,6 +850,12 @@ class _StudentHomeState extends State<StudentHome> {
       const SizedBox(height: 12),
       if (dayItems.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('Bu gün için plan yok. Yeni görev ekleyebilirsin.'))),
       ...dayItems.map((e) => Card(child: CheckboxListTile(value: e.done, onChanged: (v) { setState(() => e.done = v ?? false); _save(); }, title: Text(e.task, style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text('${e.subject} · ${e.minutes} dakika'), secondary: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () { setState(() => weekPlan.remove(e)); _save(); })))),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: _rebalanceWeekPlan,
+        icon: const Icon(Icons.shuffle),
+        label: const Text('Tamamlanmayan görevleri yeniden dağıt'),
+      ),
       const SizedBox(height: 8),
       OutlinedButton.icon(
         onPressed: _generateSmartPlan,
