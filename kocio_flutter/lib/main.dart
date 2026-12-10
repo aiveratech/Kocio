@@ -63,6 +63,8 @@ class StudentHome extends StatefulWidget {
 class _StudentHomeState extends State<StudentHome> {
   int tab = 0;
   String student = 'Demo Öğrenci';
+  String examGoal = 'KPSS';
+  String targetNote = 'Hedefini belirle';
   List<StudyTask> tasks = [
     StudyTask('Paragrafta anlam', 'Türkçe', 40, done: true),
     StudyTask('Problemler', 'Matematik', 60),
@@ -94,6 +96,8 @@ class _StudentHomeState extends State<StudentHome> {
     if (!mounted) return;
     setState(() {
       student = p.getString('student') ?? student;
+      examGoal = p.getString('examGoal') ?? examGoal;
+      targetNote = p.getString('targetNote') ?? targetNote;
       final t = p.getString('tasks');
       if (t != null) tasks = (jsonDecode(t) as List).map((e) => StudyTask.fromJson(e)).toList();
       final n = p.getString('notes');
@@ -108,6 +112,8 @@ class _StudentHomeState extends State<StudentHome> {
   Future<void> _save() async {
     final p = await SharedPreferences.getInstance();
     await p.setString('student', student);
+    await p.setString('examGoal', examGoal);
+    await p.setString('targetNote', targetNote);
     await p.setString('tasks', jsonEncode(tasks.map((e) => e.toJson()).toList()));
     await p.setString('notes', jsonEncode(notes));
     await p.setString('exams', jsonEncode(exams.map((e) => e.toJson()).toList()));
@@ -134,6 +140,7 @@ class _StudentHomeState extends State<StudentHome> {
           const SizedBox(width: 12),
           const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('KOCIO', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1, color: navy)), Text('Öğrenci çalışma merkezi', style: TextStyle(fontSize: 11, color: Colors.blueGrey))]),
         ]),
+        actions: [IconButton(tooltip: 'Profil ve hedefler', onPressed: _editProfile, icon: const Icon(Icons.account_circle_outlined))],
       ),
       body: SafeArea(child: loaded ? IndexedStack(index: tab, children: pages) : const Center(child: CircularProgressIndicator())),
       bottomNavigationBar: NavigationBar(
@@ -167,9 +174,10 @@ class _StudentHomeState extends State<StudentHome> {
       _stat(Icons.check_circle_outline, '$completed/${tasks.length}', 'Tamamlanan görev'),
       _stat(Icons.trending_up, '$minutes dk', 'Çalışma süresi'),
       _stat(Icons.calendar_month, '24 saat', 'Haftalık hedef'),
-      _stat(Icons.school_outlined, 'KPSS', 'Hedef sınav'),
+      _stat(Icons.school_outlined, examGoal, 'Hedef sınav'),
     ]),
     const SizedBox(height: 16),
+    Card(child: ListTile(leading: const Icon(Icons.flag_outlined, color: blue), title: const Text('Kişisel hedefim'), subtitle: Text(targetNote), trailing: const Icon(Icons.edit_outlined), onTap: _editProfile)),
     _sectionTitle('Bugünün çalışma planı', onTap: () => setState(() => tab = 1)),
     ...tasks.take(3).map((t) => _taskTile(t)),
     const SizedBox(height: 12),
@@ -191,6 +199,26 @@ class _StudentHomeState extends State<StudentHome> {
     const SizedBox(height: 10),
     OutlinedButton.icon(onPressed: _addTask, icon: const Icon(Icons.add), label: const Text('Görev ekle')),
   ]);
+
+  Future<void> _editProfile() async {
+    final name = TextEditingController(text: student);
+    final exam = TextEditingController(text: examGoal);
+    final target = TextEditingController(text: targetNote);
+    final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Öğrenci profili'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: name, decoration: const InputDecoration(labelText: 'Ad soyad')),
+        TextField(controller: exam, decoration: const InputDecoration(labelText: 'Hedef sınav (KPSS, YKS, LGS...)')),
+        TextField(controller: target, decoration: const InputDecoration(labelText: 'Hedefin / hedef puanın')),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Kaydet'))],
+    ));
+    if (ok == true && mounted) {
+      setState(() { student = name.text.trim().isEmpty ? 'Öğrenci' : name.text.trim(); examGoal = exam.text.trim().isEmpty ? 'Genel' : exam.text.trim(); targetNote = target.text.trim().isEmpty ? 'Hedefini belirle' : target.text.trim(); });
+      _save();
+    }
+    name.dispose(); exam.dispose(); target.dispose();
+  }
 
   Future<void> _addTask() async {
     final title = TextEditingController();
