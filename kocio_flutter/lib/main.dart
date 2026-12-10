@@ -62,6 +62,15 @@ class FocusSession {
   factory FocusSession.fromJson(Map<String, dynamic> j) => FocusSession(j['date'], j['minutes']);
 }
 
+class WeekPlanEntry {
+  WeekPlanEntry(this.day, this.subject, this.task, this.minutes, {this.done = false});
+  String day, subject, task;
+  int minutes;
+  bool done;
+  Map<String, dynamic> toJson() => {'day': day, 'subject': subject, 'task': task, 'minutes': minutes, 'done': done};
+  factory WeekPlanEntry.fromJson(Map<String, dynamic> j) => WeekPlanEntry(j['day'], j['subject'], j['task'], j['minutes'], done: j['done'] ?? false);
+}
+
 class StudentHome extends StatefulWidget {
   const StudentHome({super.key});
   @override
@@ -98,6 +107,8 @@ class _StudentHomeState extends State<StudentHome> {
   Timer? focusTicker;
   int weeklyGoalHours = 24;
   List<FocusSession> focusSessions = [];
+  List<WeekPlanEntry> weekPlan = [];
+  String selectedDay = 'Pazartesi';
 
   @override
   void initState() { super.initState(); _load(); }
@@ -119,6 +130,8 @@ class _StudentHomeState extends State<StudentHome> {
       weeklyGoalHours = p.getInt('weeklyGoalHours') ?? weeklyGoalHours;
       final fs = p.getString('focusSessions');
       if (fs != null) focusSessions = (jsonDecode(fs) as List).map((x) => FocusSession.fromJson(x)).toList();
+      final wp = p.getString('weekPlan');
+      if (wp != null) weekPlan = (jsonDecode(wp) as List).map((x) => WeekPlanEntry.fromJson(x)).toList();
       loaded = true;
     });
   }
@@ -133,6 +146,7 @@ class _StudentHomeState extends State<StudentHome> {
     await p.setString('topics', jsonEncode(topics.map((e) => e.toJson()).toList()));
     await p.setInt('weeklyGoalHours', weeklyGoalHours);
     await p.setString('focusSessions', jsonEncode(focusSessions.map((e) => e.toJson()).toList()));
+    await p.setString('weekPlan', jsonEncode(weekPlan.map((e) => e.toJson()).toList()));
   }
   int get completed => tasks.where((e) => e.done).length;
   int get minutes => tasks.where((e) => e.done).fold(0, (s, e) => s + e.minutes);
@@ -148,7 +162,7 @@ class _StudentHomeState extends State<StudentHome> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [_dashboard(), _plan(), _analysis(), _notes(), _topics(), _focus()];
+    final pages = [_dashboard(), _plan(), _analysis(), _notes(), _topics(), _focus(), _weeklyPlanner()];
     return Scaffold(
       appBar: AppBar(
         title: Row(children: [
@@ -178,6 +192,7 @@ class _StudentHomeState extends State<StudentHome> {
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.calendar_view_week, color: blue), title: const Text('Haftalık program'), subtitle: const Text('Günlere göre ders ve görev planla'), onTap: () => Navigator.pop(context, 6)),
         ListTile(leading: const Icon(Icons.menu_book_outlined, color: blue), title: const Text('Konu takibi'), subtitle: const Text('Ders ve konu ilerlemeni yönet'), onTap: () => Navigator.pop(context, 4)),
         ListTile(leading: const Icon(Icons.timer_outlined, color: blue), title: const Text('Odak sayacı'), subtitle: const Text('Pomodoro ve haftalık hedef'), onTap: () => Navigator.pop(context, 5)),
       ])),
@@ -349,6 +364,53 @@ class _StudentHomeState extends State<StudentHome> {
         setState(() => focusSeconds--);
       }
     });
+  }
+
+  Future<void> _addWeekEntry() async {
+    final subject = TextEditingController();
+    final task = TextEditingController();
+    final mins = TextEditingController(text: '40');
+    final days = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+    var day = selectedDay;
+    final ok = await showDialog<bool>(context: context, builder: (context) => StatefulBuilder(builder: (context, setDialog) => AlertDialog(
+      title: const Text('Programa görev ekle'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        DropdownButtonFormField<String>(value: day, decoration: const InputDecoration(labelText: 'Gün'), items: days.map((d) => DropdownMenuItem(value: d, child: Text(d))).toList(), onChanged: (v) { if (v != null) setDialog(() => day = v); }),
+        TextField(controller: subject, decoration: const InputDecoration(labelText: 'Ders')),
+        TextField(controller: task, decoration: const InputDecoration(labelText: 'Konu / görev')),
+        TextField(controller: mins, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Dakika')),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Ekle'))],
+    )));
+    if (ok == true && subject.text.trim().isNotEmpty && task.text.trim().isNotEmpty && mounted) {
+      setState(() { selectedDay = day; weekPlan.add(WeekPlanEntry(day, subject.text.trim(), task.text.trim(), (int.tryParse(mins.text) ?? 40).clamp(5, 600).toInt())); });
+      _save();
+    }
+    subject.dispose(); task.dispose(); mins.dispose();
+  }
+
+  Widget _weeklyPlanner() {
+    const days = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+    final dayItems = weekPlan.where((e) => e.day == selectedDay).toList();
+    final total = weekPlan.fold<int>(0, (sum, e) => sum + e.minutes);
+    final done = weekPlan.where((e) => e.done).fold<int>(0, (sum, e) => sum + e.minutes);
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      _sectionTitle('Haftalık çalışma programı'),
+      const Text('Haftanın günlerine ders ve konu ekle; tamamladıklarını işaretle.', style: TextStyle(color: Colors.blueGrey)),
+      const SizedBox(height: 12),
+      Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Haftalık plan: $done / $total dakika tamamlandı', style: const TextStyle(color: navy, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        LinearProgressIndicator(value: total == 0 ? 0 : done / total, minHeight: 8),
+      ]))),
+      const SizedBox(height: 8),
+      SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: days.map((d) => Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(label: Text(d), selected: selectedDay == d, onSelected: (_) => setState(() => selectedDay = d))).toList())),
+      const SizedBox(height: 12),
+      if (dayItems.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('Bu gün için plan yok. Yeni görev ekleyebilirsin.'))),
+      ...dayItems.map((e) => Card(child: CheckboxListTile(value: e.done, onChanged: (v) { setState(() => e.done = v ?? false); _save(); }, title: Text(e.task, style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text('${e.subject} · ${e.minutes} dakika'), secondary: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () { setState(() => weekPlan.remove(e)); _save(); })))),
+      const SizedBox(height: 8),
+      FilledButton.icon(onPressed: _addWeekEntry, icon: const Icon(Icons.add), label: const Text('Güne görev ekle')),
+    ]);
   }
 
   Future<void> _editWeeklyGoal() async {
