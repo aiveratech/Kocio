@@ -111,6 +111,7 @@ class _StudentHomeState extends State<StudentHome> {
   ];
   List<String> notes = ['Bugün hedefim 3 saat verimli çalışmak.'];
   List<String> coachingHistory = [];
+  List<String> coachAgenda = [];
   List<ExamRecord> exams = [];
   List<TopicProgress> topics = [
     TopicProgress('Türkçe', 'Paragrafta anlam', 70),
@@ -119,6 +120,7 @@ class _StudentHomeState extends State<StudentHome> {
     TopicProgress('Coğrafya', 'Türkiye’nin iklimi', 20),
   ];
   final noteController = TextEditingController();
+  final coachAgendaController = TextEditingController();
   final examController = TextEditingController(text: 'Haftalık Genel Deneme');
   final correctController = TextEditingController();
   final wrongController = TextEditingController();
@@ -147,6 +149,8 @@ class _StudentHomeState extends State<StudentHome> {
       if (n != null) notes = List<String>.from(jsonDecode(n));
       final ch = p.getString('coachingHistory');
       if (ch != null) coachingHistory = List<String>.from(jsonDecode(ch));
+      final ca = p.getString('coachAgenda');
+      if (ca != null) coachAgenda = List<String>.from(jsonDecode(ca));
       final e = p.getString('exams');
       if (e != null) exams = (jsonDecode(e) as List).map((x) => ExamRecord.fromJson(x)).toList();
       final tp = p.getString('topics');
@@ -167,6 +171,7 @@ class _StudentHomeState extends State<StudentHome> {
     await p.setString('tasks', jsonEncode(tasks.map((e) => e.toJson()).toList()));
     await p.setString('notes', jsonEncode(notes));
     await p.setString('coachingHistory', jsonEncode(coachingHistory));
+    await p.setString('coachAgenda', jsonEncode(coachAgenda));
     await p.setString('exams', jsonEncode(exams.map((e) => e.toJson()).toList()));
     await p.setString('topics', jsonEncode(topics.map((e) => e.toJson()).toList()));
     await p.setInt('weeklyGoalHours', weeklyGoalHours);
@@ -320,7 +325,8 @@ class _StudentHomeState extends State<StudentHome> {
   @override
   void dispose() {
     focusTicker?.cancel();
-    noteController.dispose(); examController.dispose(); correctController.dispose(); wrongController.dispose(); emptyController.dispose();
+    noteController.dispose();
+    coachAgendaController.dispose(); examController.dispose(); correctController.dispose(); wrongController.dispose(); emptyController.dispose();
     super.dispose();
   }
 
@@ -1050,6 +1056,48 @@ class _StudentHomeState extends State<StudentHome> {
           ]),
         )),
     ]))),
+    const SizedBox(height: 14),
+    _sectionTitle('Koç görüşme gündemim'),
+    const Text('Koçunla görüşürken ele almak istediğin konuları hazırla. Bu liste şu anda yalnızca bu cihazda saklanır; henüz koça otomatik gönderilmez.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+    const SizedBox(height: 8),
+    TextField(controller: coachAgendaController, minLines: 2, maxLines: 3, decoration: const InputDecoration(hintText: 'Örn. Matematik netlerimdeki düşüşü değerlendirmek istiyorum.', border: OutlineInputBorder())),
+    const SizedBox(height: 8),
+    Row(children: [
+      Expanded(child: FilledButton.icon(
+        onPressed: () {
+          final value = coachAgendaController.text.trim();
+          if (value.isEmpty) return;
+          setState(() { coachAgenda.insert(0, value); coachAgendaController.clear(); });
+          _save();
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Görüşme gündemine eklendi.')));
+        },
+        icon: const Icon(Icons.add),
+        label: const Text('Gündeme ekle'),
+      )),
+      const SizedBox(width: 8),
+      IconButton.filledTonal(
+        tooltip: 'Gündemi kopyala',
+        onPressed: coachAgenda.isEmpty ? null : () {
+          Clipboard.setData(ClipboardData(text: 'KOCIO · KOÇ GÖRÜŞME GÜNDEMİ\\n' + coachAgenda.map((e) => '• $e').join('\\n')));
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Görüşme gündemi kopyalandı.')));
+        },
+        icon: const Icon(Icons.copy),
+      ),
+    ]),
+    if (coachAgenda.isNotEmpty) ...[
+      const SizedBox(height: 8),
+      ...coachAgenda.asMap().entries.map((entry) => Card(
+        child: ListTile(
+          leading: const Icon(Icons.chat_bubble_outline, color: blue),
+          title: Text(entry.value),
+          trailing: IconButton(
+            tooltip: 'Gündemden çıkar',
+            icon: const Icon(Icons.close),
+            onPressed: () { setState(() => coachAgenda.removeAt(entry.key)); _save(); },
+          ),
+        ),
+      )),
+    ],
     const SizedBox(height: 14),
     _sectionTitle('Koç notlarım'),
     TextField(controller: noteController, minLines: 2, maxLines: 4, decoration: const InputDecoration(hintText: 'Yeni notunu yaz...', border: OutlineInputBorder())),
