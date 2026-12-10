@@ -158,20 +158,31 @@ class _StudentHomeState extends State<StudentHome> {
         ]),
         actions: [IconButton(tooltip: 'Profil ve hedefler', onPressed: _editProfile, icon: const Icon(Icons.account_circle_outlined))],
       ),
-      body: SafeArea(child: loaded ? IndexedStack(index: tab, children: pages) : const Center(child: CircularProgressIndicator())),
+      body: SafeArea(child: loaded ? pages[tab] : const Center(child: CircularProgressIndicator())),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (v) => setState(() => tab = v),
+        selectedIndex: tab < 4 ? tab : 4,
+        onDestinationSelected: (v) { if (v < 4) { setState(() => tab = v); } else { _openMore(); } },
         destinations: const [
           NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'Ana sayfa'),
           NavigationDestination(icon: Icon(Icons.checklist_rtl), label: 'Planım'),
           NavigationDestination(icon: Icon(Icons.analytics_outlined), label: 'Denemeler'),
-          NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Koç notları'),
-          NavigationDestination(icon: Icon(Icons.menu_book_outlined), label: 'Konular'),
-          NavigationDestination(icon: Icon(Icons.timer_outlined), label: 'Odak'),
+          NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Koç'),
+          NavigationDestination(icon: Icon(Icons.more_horiz), label: 'Diğer'),
         ],
       ),
     );
+  }
+
+  Future<void> _openMore() async {
+    final choice = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.menu_book_outlined, color: blue), title: const Text('Konu takibi'), subtitle: const Text('Ders ve konu ilerlemeni yönet'), onTap: () => Navigator.pop(context, 4)),
+        ListTile(leading: const Icon(Icons.timer_outlined, color: blue), title: const Text('Odak sayacı'), subtitle: const Text('Pomodoro ve haftalık hedef'), onTap: () => Navigator.pop(context, 5)),
+      ])),
+    );
+    if (choice != null && mounted) setState(() => tab = choice);
   }
 
   Widget _dashboard() => ListView(padding: const EdgeInsets.all(16), children: [
