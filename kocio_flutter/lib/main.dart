@@ -92,6 +92,15 @@ class WeekPlanEntry {
   factory WeekPlanEntry.fromJson(Map<String, dynamic> j) => WeekPlanEntry(j['day'], j['subject'], j['task'], j['minutes'], done: j['done'] ?? false);
 }
 
+class CoachFeedback {
+  CoachFeedback(this.coach, this.feedback, this.nextAction, this.date);
+  String coach, feedback, nextAction, date;
+  Map<String, dynamic> toJson() => {'coach': coach, 'feedback': feedback, 'nextAction': nextAction, 'date': date};
+  factory CoachFeedback.fromJson(Map<String, dynamic> json) => CoachFeedback(
+    json['coach'] ?? 'Koç', json['feedback'] ?? '', json['nextAction'] ?? '', json['date'] ?? '',
+  );
+}
+
 class StudentHome extends StatefulWidget {
   const StudentHome({super.key});
   @override
@@ -111,7 +120,7 @@ class _StudentHomeState extends State<StudentHome> {
   ];
   List<String> notes = ['Bugün hedefim 3 saat verimli çalışmak.'];
   List<String> coachingHistory = [];
-  List<String> coachAgenda = [];
+  List<String> coachAgenda = [];\n  List<CoachFeedback> coachFeedbacks = [];
   List<ExamRecord> exams = [];
   List<TopicProgress> topics = [
     TopicProgress('Türkçe', 'Paragrafta anlam', 70),
@@ -171,7 +180,7 @@ class _StudentHomeState extends State<StudentHome> {
     await p.setString('tasks', jsonEncode(tasks.map((e) => e.toJson()).toList()));
     await p.setString('notes', jsonEncode(notes));
     await p.setString('coachingHistory', jsonEncode(coachingHistory));
-    await p.setString('coachAgenda', jsonEncode(coachAgenda));
+    await p.setString('coachAgenda', jsonEncode(coachAgenda));\n    await p.setString('coachFeedbacks', jsonEncode(coachFeedbacks.map((e) => e.toJson()).toList()));
     await p.setString('exams', jsonEncode(exams.map((e) => e.toJson()).toList()));
     await p.setString('topics', jsonEncode(topics.map((e) => e.toJson()).toList()));
     await p.setInt('weeklyGoalHours', weeklyGoalHours);
@@ -977,6 +986,40 @@ class _StudentHomeState extends State<StudentHome> {
   ]);
 
 
+  Future<void> _addCoachFeedback() async {
+    final coach = TextEditingController();
+    final feedback = TextEditingController();
+    final action = TextEditingController();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Koç geri bildirimi ekle'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: coach, decoration: const InputDecoration(labelText: 'Koç adı (isteğe bağlı)')),
+          TextField(controller: feedback, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Görüşme notu')),
+          TextField(controller: action, minLines: 2, maxLines: 3, decoration: const InputDecoration(labelText: 'Kararlaştırılan sonraki adım')),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Kaydet')),
+        ],
+      ),
+    );
+    if (saved == true && mounted) {
+      if (feedback.text.trim().isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Görüşme notu boş bırakılamaz.')));
+      } else {
+        setState(() => coachFeedbacks.insert(0, CoachFeedback(
+          coach.text.trim().isEmpty ? 'Koç' : coach.text.trim(),
+          feedback.text.trim(), action.text.trim(), DateTime.now().toIso8601String(),
+        )));
+        _save();
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Koç geri bildirimi kaydedildi.')));
+      }
+    }
+    coach.dispose(); feedback.dispose(); action.dispose();
+  }
+
   String _buildProgressReport() {
     final completedWeek = weekPlan.where((e) => e.done).length;
     final latestExams = exams.take(3).toList();
@@ -1009,6 +1052,9 @@ class _StudentHomeState extends State<StudentHome> {
       '',
       'ÖĞRENCİNİN KOÇ GÖRÜŞME GÜNDEMİ',
       coachAgenda.isEmpty ? 'Öğrenci henüz görüşme gündemi oluşturmadı.' : coachAgenda.asMap().entries.map((e) => '${e.key + 1}. ${e.value}').join('\\n'),
+      '',
+      'KOÇ GERİ BİLDİRİMLERİ',
+      coachFeedbacks.isEmpty ? 'Henüz koç geri bildirimi girilmedi.' : coachFeedbacks.take(5).map((e) => '- ${e.date} · ${e.coach}: ${e.feedback} ${e.nextAction.isEmpty ? '' : '| Sonraki adım: ${e.nextAction}'}').join('\\n'),
       '',
       'SON KOÇ MÜDAHALELERİ',
       coachingHistory.isEmpty ? 'Henüz koç müdahalesi kaydedilmedi.' : coachingHistory.take(5).join('\\n'),
@@ -1062,6 +1108,19 @@ class _StudentHomeState extends State<StudentHome> {
           ]),
         )),
     ]))),
+    const SizedBox(height: 14),
+    _sectionTitle('Koç geri bildirimleri'),
+    const Text('Koç görüşmesinden sonra alınan notları ve kararlaştırılan adımları kaydet.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+    const SizedBox(height: 8),
+    SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _addCoachFeedback, icon: const Icon(Icons.rate_review_outlined), label: const Text('Geri bildirim kaydet'))),
+    if (coachFeedbacks.isEmpty)
+      const Card(child: Padding(padding: EdgeInsets.all(14), child: Text('Henüz koç geri bildirimi yok.', style: TextStyle(color: Colors.blueGrey))))
+    else
+      ...coachFeedbacks.take(5).map((entry) => Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [const Icon(Icons.verified_user_outlined, color: blue, size: 18), const SizedBox(width: 7), Expanded(child: Text(entry.coach, style: const TextStyle(color: navy, fontWeight: FontWeight.w900))), Text(entry.date.length >= 10 ? entry.date.substring(0, 10) : entry.date, style: const TextStyle(color: Colors.blueGrey, fontSize: 11))]),
+        const SizedBox(height: 8), Text(entry.feedback),
+        if (entry.nextAction.isNotEmpty) ...[const Divider(height: 18), const Text('SONRAKİ ADIM', style: TextStyle(color: blue, fontSize: 10, fontWeight: FontWeight.w900)), const SizedBox(height: 4), Text(entry.nextAction, style: const TextStyle(color: navy))],
+      ])))),
     const SizedBox(height: 14),
     _sectionTitle('Koç görüşme gündemim'),
     const Text('Koçunla görüşürken ele almak istediğin konuları hazırla. Bu liste şu anda yalnızca bu cihazda saklanır; henüz koça otomatik gönderilmez.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
