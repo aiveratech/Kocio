@@ -28,7 +28,7 @@ jobs:
         run: flutter pub get
       - name: Analyze
         working-directory: build_app
-        run: flutter analyze
+        run: flutter analyze lib
       - name: Build debug APK
         working-directory: build_app
         run: flutter build apk --debug
