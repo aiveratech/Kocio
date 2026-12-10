@@ -30,6 +30,40 @@ jobs:
           test -f extracted/kocio_mobile/package.json
           test -f extracted/kocio_mobile/capacitor.config.ts
 
+      - name: Apply KOCIO mobile visual polish
+        working-directory: extracted/kocio_mobile
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          page = Path("src/pages/DemoMode.tsx")
+          s = page.read_text()
+          old_header = '<header className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 backdrop-blur">'
+          new_header = '<header style={{ paddingTop: "env(safe-area-inset-top)" }} className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 shadow-sm backdrop-blur">'
+          if old_header in s:
+              s = s.replace(old_header, new_header, 1)
+          s = s.replace('className="mx-auto max-w-6xl px-4 py-7"', 'className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8"', 1)
+          s = s.replace('className="mb-6 grid gap-4 md:grid-cols-[1.5fr_1fr]"', 'className="mb-6 grid gap-4 md:grid-cols-[1.5fr_1fr]"', 1)
+          s = s.replace('className="rounded-3xl bg-[#102B54] p-6 text-white"', 'className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#102B54] via-[#153D70] to-[#1677FF] p-6 text-white shadow-xl shadow-blue-950/15 sm:p-7"', 1)
+          s = s.replace('className="grid grid-cols-2 gap-3"', 'className="grid grid-cols-2 gap-3"', 1)
+          s = s.replace('className="rounded-2xl border border-slate-200 bg-white p-4"', 'className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm shadow-slate-900/[0.03] transition duration-200 hover:-translate-y-0.5 hover:shadow-md"', 1)
+          page.write_text(s)
+          css = Path("src/index.css")
+          css.write_text(css.read_text() + """
+          
+          /* KOCIO mobile visual system */
+          @layer base {
+            html { scroll-behavior: smooth; }
+            body { min-height: 100dvh; }
+            ::selection { background: #D6E9FF; color: #102B54; }
+          }
+          @layer utilities {
+            .kocio-card { border: 1px solid rgb(226 232 240 / .85); border-radius: 1.25rem; background: white; box-shadow: 0 8px 24px rgb(15 23 42 / .045); }
+            .kocio-safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+          }
+          """)
+          PY
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
