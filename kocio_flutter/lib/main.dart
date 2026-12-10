@@ -55,6 +55,16 @@ class ExamRecord {
   factory ExamRecord.fromJson(Map<String, dynamic> j) => ExamRecord(j['name'], j['date'], j['correct'], j['wrong'], j['empty'], subjectResults: ((j['subjectResults'] as List?) ?? []).map((e) => SubjectExamResult.fromJson(Map<String, dynamic>.from(e))).toList());
 }
 
+class SubjectTrend {
+  SubjectTrend(this.subject, this.latest, this.previous, this.examCount);
+  final String subject;
+  final double latest, previous;
+  final int examCount;
+  double get change => latest - previous;
+  String get direction => change > 0.005 ? 'Yükseliş' : change < -0.005 ? 'Düşüş' : 'Yatay';
+  double get percent => change * 100;
+}
+
 class TopicProgress {
   TopicProgress(this.subject, this.topic, this.percent, {this.completed = false});
   String subject, topic;
@@ -177,6 +187,34 @@ class _StudentHomeState extends State<StudentHome> {
     });
     return results.first;
   }
+  List<SubjectTrend> get subjectTrends {
+    final grouped = <String, List<SubjectExamResult>>{};
+    final names = <String, String>{};
+    for (final exam in exams) {
+      for (final result in exam.subjectResults) {
+        if (result.correct + result.wrong + result.empty == 0) continue;
+        final key = result.subject.trim().toLowerCase();
+        if (key.isEmpty) continue;
+        grouped.putIfAbsent(key, () => []).add(result);
+        names.putIfAbsent(key, () => result.subject.trim());
+      }
+    }
+    final trends = <SubjectTrend>[];
+    for (final entry in grouped.entries) {
+      if (entry.value.length < 2) continue;
+      final latest = entry.value[0];
+      final previous = entry.value[1];
+      double rate(SubjectExamResult r) {
+        final attempted = r.correct + r.wrong;
+        return attempted == 0 ? 0 : r.net / attempted;
+      }
+      trends.add(SubjectTrend(names[entry.key]!, rate(latest), rate(previous), entry.value.length));
+    }
+    trends.sort((a, b) => a.change.compareTo(b.change));
+    return trends;
+  }
+  SubjectTrend? get mostDecliningSubject =>
+      subjectTrends.where((t) => t.change < -0.005).firstOrNull;
   double get averageTopicProgress => topics.isEmpty
       ? 0
       : topics.fold<int>(0, (sum, t) => sum + t.percent) / topics.length;
@@ -326,6 +364,23 @@ class _StudentHomeState extends State<StudentHome> {
         ]),
       ),
     ),
+    if (subjectTrends.isNotEmpty)
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Row(children: [Icon(Icons.show_chart, color: blue), SizedBox(width: 8), Text('Ders bazlı gelişim trendi', style: TextStyle(color: navy, fontWeight: FontWeight.w900))]),
+        const SizedBox(height: 6),
+        const Text('Son iki denemede derslerin net başarı oranı değişimi', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+        const SizedBox(height: 8),
+        ...subjectTrends.take(5).map((trend) => Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: Row(children: [
+          Expanded(child: Text(trend.subject, style: const TextStyle(fontWeight: FontWeight.w700, color: navy))),
+          Text(trend.direction, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: trend.change < -0.005 ? Colors.red.shade700 : trend.change > 0.005 ? Colors.green.shade700 : Colors.blueGrey)),
+          const SizedBox(width: 8),
+          Text('${trend.percent > 0 ? '+' : ''}${trend.percent.toStringAsFixed(1)} puan', style: const TextStyle(fontWeight: FontWeight.w900, color: navy)),
+        ]))),
+        if (mostDecliningSubject != null) ...[
+          const Divider(height: 18),
+          Text('Plan önerisi: ${mostDecliningSubject!.subject} için tekrar ve soru çözümüne daha fazla zaman ayır.', style: const TextStyle(color: navy, fontWeight: FontWeight.w700)),
+        ],
+      ]))),
     if (weakestExamSubject != null)
       Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Row(children: [Icon(Icons.priority_high, color: blue), SizedBox(width: 8), Text('Denemeden gelen ders önceliği', style: TextStyle(color: navy, fontWeight: FontWeight.w900))]),
@@ -647,7 +702,13 @@ class _StudentHomeState extends State<StudentHome> {
     final studyDays = (int.tryParse(count.text) ?? 6).clamp(1, 7).toInt();
     daily.dispose(); count.dispose();
     final priorityTopics = topics.where((t) => !t.completed && t.percent < 100).toList()
-      ..sort((a, b) => a.percent.compareTo(b.percent));
+      ..sort((a, b) {
+        final declining = mostDecliningSubject?.subject.toLowerCase();
+        final aDeclining = declining != null && a.subject.toLowerCase() == declining;
+        final bDeclining = declining != null && b.subject.toLowerCase() == declining;
+        if (aDeclining != bDeclining) return aDeclining ? -1 : 1;
+        return a.percent.compareTo(b.percent);
+      });
     if (priorityTopics.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önceliklendirilecek eksik konu bulunamadı.')));
       return;
