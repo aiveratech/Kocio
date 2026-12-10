@@ -1007,7 +1007,13 @@ class _StudentHomeState extends State<StudentHome> {
       'KOCIO KOÇ DEĞERLENDİRMESİ',
       coachingIntervention,
       '',
-      'Not: Bu rapor uygulamadaki kayıtlar kullanılarak otomatik oluşturulmuştur.'
+      'ÖĞRENCİNİN KOÇ GÖRÜŞME GÜNDEMİ',
+      coachAgenda.isEmpty ? 'Öğrenci henüz görüşme gündemi oluşturmadı.' : coachAgenda.asMap().entries.map((e) => '${e.key + 1}. ${e.value}').join('\\n'),
+      '',
+      'SON KOÇ MÜDAHALELERİ',
+      coachingHistory.isEmpty ? 'Henüz koç müdahalesi kaydedilmedi.' : coachingHistory.take(5).join('\\n'),
+      '',
+      'Not: Bu rapor uygulamadaki kayıtlar kullanılarak otomatik oluşturulmuştur. Koç ile paylaşmak için raporu kopyalayın; otomatik gönderim ve ortak sunucu eşitlemesi henüz etkin değildir.'
     ].join('\\n');
   }
 
