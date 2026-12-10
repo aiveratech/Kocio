@@ -66,6 +66,46 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Fix Android status-bar overlap
+        shell: bash
+        working-directory: extracted/kocio_mobile
+        run: |
+          MAIN_ACTIVITY="$(find android/app/src/main -name MainActivity.java -o -name MainActivity.kt | head -n 1)"
+          test -n "$MAIN_ACTIVITY" || { echo "MainActivity not found"; exit 1; }
+          PACKAGE_LINE="$(grep -m1 '^package ' "$MAIN_ACTIVITY")"
+          if [[ "$MAIN_ACTIVITY" == *.java ]]; then
+            cat > "$MAIN_ACTIVITY" <<EOF
+          $PACKAGE_LINE
+
+          import android.os.Bundle;
+          import androidx.core.view.WindowCompat;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
+                  super.onCreate(savedInstanceState);
+              }
+          }
+          EOF
+          else
+            cat > "$MAIN_ACTIVITY" <<EOF
+          $PACKAGE_LINE
+
+          import android.os.Bundle
+          import androidx.core.view.WindowCompat
+          import com.getcapacitor.BridgeActivity
+
+          class MainActivity : BridgeActivity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  WindowCompat.setDecorFitsSystemWindows(window, true)
+                  super.onCreate(savedInstanceState)
+              }
+          }
+          EOF
+          fi
+
       - name: Build debug APK
         working-directory: extracted/kocio_mobile/android
         run: |
