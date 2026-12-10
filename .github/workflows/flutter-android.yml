@@ -1,0 +1,40 @@
+name: KOCIO Flutter Android APK
+
+on:
+  push:
+    branches:
+      - flutter-mobile
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Create Android Flutter project
+        run: |
+          flutter create --project-name kocio --org com.kocio --platforms android build_app
+          cp kocio_flutter/pubspec.yaml build_app/pubspec.yaml
+          cp kocio_flutter/lib/main.dart build_app/lib/main.dart
+      - name: Install packages
+        working-directory: build_app
+        run: flutter pub get
+      - name: Analyze
+        working-directory: build_app
+        run: flutter analyze
+      - name: Build debug APK
+        working-directory: build_app
+        run: flutter build apk --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KOCIO-Flutter-Android-debug
+          path: build_app/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
