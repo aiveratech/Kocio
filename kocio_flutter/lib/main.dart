@@ -54,6 +54,14 @@ class TopicProgress {
   factory TopicProgress.fromJson(Map<String, dynamic> j) => TopicProgress(j['subject'], j['topic'], j['percent'], completed: j['completed'] ?? false);
 }
 
+class FocusSession {
+  FocusSession(this.date, this.minutes);
+  String date;
+  int minutes;
+  Map<String, dynamic> toJson() => {'date': date, 'minutes': minutes};
+  factory FocusSession.fromJson(Map<String, dynamic> j) => FocusSession(j['date'], j['minutes']);
+}
+
 class StudentHome extends StatefulWidget {
   const StudentHome({super.key});
   @override
@@ -88,6 +96,8 @@ class _StudentHomeState extends State<StudentHome> {
   int focusSeconds = 25 * 60;
   bool focusRunning = false;
   Timer? focusTicker;
+  int weeklyGoalHours = 24;
+  List<FocusSession> focusSessions = [];
 
   @override
   void initState() { super.initState(); _load(); }
@@ -106,6 +116,9 @@ class _StudentHomeState extends State<StudentHome> {
       if (e != null) exams = (jsonDecode(e) as List).map((x) => ExamRecord.fromJson(x)).toList();
       final tp = p.getString('topics');
       if (tp != null) topics = (jsonDecode(tp) as List).map((x) => TopicProgress.fromJson(x)).toList();
+      weeklyGoalHours = p.getInt('weeklyGoalHours') ?? weeklyGoalHours;
+      final fs = p.getString('focusSessions');
+      if (fs != null) focusSessions = (jsonDecode(fs) as List).map((x) => FocusSession.fromJson(x)).toList();
       loaded = true;
     });
   }
@@ -118,10 +131,13 @@ class _StudentHomeState extends State<StudentHome> {
     await p.setString('notes', jsonEncode(notes));
     await p.setString('exams', jsonEncode(exams.map((e) => e.toJson()).toList()));
     await p.setString('topics', jsonEncode(topics.map((e) => e.toJson()).toList()));
+    await p.setInt('weeklyGoalHours', weeklyGoalHours);
+    await p.setString('focusSessions', jsonEncode(focusSessions.map((e) => e.toJson()).toList()));
   }
   int get completed => tasks.where((e) => e.done).length;
   int get minutes => tasks.where((e) => e.done).fold(0, (s, e) => s + e.minutes);
   double get progress => tasks.isEmpty ? 0 : completed / tasks.length;
+  int get weeklyFocusMinutes => focusSessions.where((e) { final d = DateTime.tryParse(e.date); return d != null && DateTime.now().difference(d).inDays < 7 && !d.isAfter(DateTime.now()); }).fold(0, (sum, e) => sum + e.minutes);
 
   @override
   void dispose() {
@@ -316,11 +332,23 @@ class _StudentHomeState extends State<StudentHome> {
       if (!mounted) { timer.cancel(); return; }
       if (focusSeconds <= 1) {
         timer.cancel();
-        setState(() { focusSeconds = 0; focusRunning = false; });
+        setState(() { focusSeconds = 0; focusRunning = false; focusSessions.insert(0, FocusSession(DateTime.now().toIso8601String(), 25)); });
+        _save();
       } else {
         setState(() => focusSeconds--);
       }
     });
+  }
+
+  Future<void> _editWeeklyGoal() async {
+    final controller = TextEditingController(text: weeklyGoalHours.toString());
+    final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Haftalık çalışma hedefi'),
+      content: TextField(controller: controller, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Saat / hafta')),
+      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Kaydet'))],
+    ));
+    if (ok == true && mounted) { setState(() => weeklyGoalHours = (int.tryParse(controller.text) ?? weeklyGoalHours).clamp(1, 100).toInt()); _save(); }
+    controller.dispose();
   }
 
   Widget _focus() => ListView(padding: const EdgeInsets.all(20), children: [
@@ -341,6 +369,10 @@ class _StudentHomeState extends State<StudentHome> {
       ]),
     ]))),
     const SizedBox(height: 14),
+    Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Haftalık odak hedefi', style: TextStyle(fontWeight: FontWeight.w800, color: navy)), TextButton(onPressed: _editWeeklyGoal, child: const Text('Düzenle'))]), Text('${(weeklyFocusMinutes / 60).toStringAsFixed(1)} / $weeklyGoalHours saat', style: const TextStyle(color: blue, fontWeight: FontWeight.w900, fontSize: 20)), const SizedBox(height: 8), LinearProgressIndicator(value: (weeklyFocusMinutes / (weeklyGoalHours * 60)).clamp(0, 1).toDouble(), minHeight: 8), const SizedBox(height: 6), Text('Son 7 günde tamamlanan odak oturumları: ${focusSessions.where((e) { final d = DateTime.tryParse(e.date); return d != null && DateTime.now().difference(d).inDays < 7 && !d.isAfter(DateTime.now()); }).length}', style: const TextStyle(color: Colors.blueGrey, fontSize: 12))]))),
+    _sectionTitle('Odak geçmişim'),
+    if (focusSessions.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(14), child: Text('Henüz tamamlanmış odak oturumu yok.'))),
+    ...focusSessions.take(8).map((e) => Card(child: ListTile(leading: const Icon(Icons.check_circle, color: blue), title: Text('${e.minutes} dakika odak çalışması'), subtitle: Text(e.date.replaceFirst('T', ' ').substring(0, 16))))),
     const Card(child: ListTile(leading: Icon(Icons.tips_and_updates_outlined, color: blue), title: Text('Küçük ipucu'), subtitle: Text('Telefon bildirimlerini kapat ve bu oturum boyunca tek bir göreve odaklan.'))),
   ]);
 
