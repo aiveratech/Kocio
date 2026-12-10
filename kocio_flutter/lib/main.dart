@@ -281,6 +281,15 @@ class _StudentHomeState extends State<StudentHome> {
             Text('${weakestTopic!.subject} · mevcut ilerleme %${weakestTopic!.percent}', style: const TextStyle(color: Colors.blueGrey)),
             const SizedBox(height: 8),
             const Text('Öneri: Bu konuya kısa bir tekrar ve ardından soru çözümü ayır.', style: TextStyle(color: navy)),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.tonalIcon(
+                onPressed: _addPriorityTopicToToday,
+                icon: const Icon(Icons.add_task),
+                label: const Text('Bugünkü planıma ekle · 40 dk'),
+              ),
+            ),
           ],
           const SizedBox(height: 10),
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
@@ -333,6 +342,22 @@ class _StudentHomeState extends State<StudentHome> {
       _save();
     }
     name.dispose(); exam.dispose(); target.dispose();
+  }
+
+  void _addPriorityTopicToToday() {
+    final topic = weakestTopic;
+    if (topic == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Öncelikli eksik konu bulunmuyor.')));
+      return;
+    }
+    final exists = tasks.any((t) => !t.done && t.title == topic.topic && t.subject == topic.subject);
+    if (exists) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bu konu bugünkü planında zaten var.')));
+      return;
+    }
+    setState(() => tasks.insert(0, StudyTask('${topic.topic} konu tekrarı ve soru çözümü', topic.subject, 40)));
+    _save();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${topic.topic} bugünkü planına eklendi.')));
   }
 
   Future<void> _addTask() async {
