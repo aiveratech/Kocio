@@ -166,6 +166,17 @@ class _StudentHomeState extends State<StudentHome> {
       ..sort((a, b) => a.percent.compareTo(b.percent));
     return active.isEmpty ? null : active.first;
   }
+  SubjectExamResult? get weakestExamSubject {
+    if (exams.isEmpty) return null;
+    final results = exams.first.subjectResults.where((r) => r.correct + r.wrong + r.empty > 0).toList();
+    if (results.isEmpty) return null;
+    results.sort((a, b) {
+      final aRate = a.correct + a.wrong == 0 ? 0.0 : a.net / (a.correct + a.wrong);
+      final bRate = b.correct + b.wrong == 0 ? 0.0 : b.net / (b.correct + b.wrong);
+      return aRate.compareTo(bRate);
+    });
+    return results.first;
+  }
   double get averageTopicProgress => topics.isEmpty
       ? 0
       : topics.fold<int>(0, (sum, t) => sum + t.percent) / topics.length;
@@ -315,6 +326,15 @@ class _StudentHomeState extends State<StudentHome> {
         ]),
       ),
     ),
+    if (weakestExamSubject != null)
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Row(children: [Icon(Icons.priority_high, color: blue), SizedBox(width: 8), Text('Denemeden gelen ders önceliği', style: TextStyle(color: navy, fontWeight: FontWeight.w900))]),
+        const SizedBox(height: 8),
+        Text(weakestExamSubject!.subject, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: navy)),
+        Text('Son denemede ${weakestExamSubject!.net.toStringAsFixed(2)} net · D ${weakestExamSubject!.correct} / Y ${weakestExamSubject!.wrong} / B ${weakestExamSubject!.empty}', style: const TextStyle(color: Colors.blueGrey)),
+        const SizedBox(height: 10),
+        SizedBox(width: double.infinity, child: FilledButton.tonalIcon(onPressed: _addWeakSubjectToToday, icon: const Icon(Icons.add_task), label: const Text('Bu dersi bugünkü plana ekle · 40 dk'))),
+      ]))),
     _sectionTitle('Konu takibi', onTap: () => setState(() => tab = 4)),
     Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${topics.where((t) => t.completed).length}/${topics.length} konu tamamlandı', style: const TextStyle(fontWeight: FontWeight.bold, color: navy)), const SizedBox(height: 8), LinearProgressIndicator(value: topics.isEmpty ? 0 : topics.fold<int>(0, (a, t) => a + t.percent) / (topics.length * 100)), const SizedBox(height: 6), Text('Ortalama konu ilerlemesi %${topics.isEmpty ? 0 : (topics.fold<int>(0, (a, t) => a + t.percent) / topics.length).round()}', style: const TextStyle(color: Colors.blueGrey, fontSize: 12))]))),
     _sectionTitle('Son deneme', onTap: () => setState(() => tab = 2)),
@@ -368,6 +388,19 @@ class _StudentHomeState extends State<StudentHome> {
     setState(() => tasks.insert(0, StudyTask('${topic.topic} konu tekrarı ve soru çözümü', topic.subject, 40)));
     _save();
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${topic.topic} bugünkü planına eklendi.')));
+  }
+
+  void _addWeakSubjectToToday() {
+    final result = weakestExamSubject;
+    if (result == null) return;
+    final exists = tasks.any((t) => !t.done && t.subject == result.subject && t.title.contains('deneme analizi'));
+    if (exists) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bu ders için analiz görevi bugünkü planında zaten var.')));
+      return;
+    }
+    setState(() => tasks.insert(0, StudyTask('${result.subject} deneme analizi ve soru çözümü', result.subject, 40)));
+    _save();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${result.subject} bugünkü planına eklendi.')));
   }
 
   Future<void> _addTask() async {
@@ -475,18 +508,30 @@ class _StudentHomeState extends State<StudentHome> {
         ),
       ),
     ],
-    ...exams.map((e) => Card(child: ListTile(
-      title: Text(e.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-      subtitle: Text('${e.date} · D ${e.correct} / Y ${e.wrong} / B ${e.empty}${e.subjectResults.isEmpty ? '' : ' · ${e.subjectResults.length} ders analizi'}'),
-      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        Text(e.net.toStringAsFixed(2), style: const TextStyle(color: blue, fontWeight: FontWeight.w900, fontSize: 18)),
-        IconButton(tooltip: 'Denemeyi sil', icon: const Icon(Icons.delete_outline, color: Colors.blueGrey), onPressed: () {
-          setState(() => exams.remove(e));
-          _save();
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Deneme kaydı silindi.')));
-        }),
-      ]),
-    ))),
+    ...exams.map((e) => Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Column(children: [
+      ListTile(
+        title: Text(e.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+        subtitle: Text('${e.date} · D ${e.correct} / Y ${e.wrong} / B ${e.empty}${e.subjectResults.isEmpty ? '' : ' · ${e.subjectResults.length} ders analizi'}'),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(e.net.toStringAsFixed(2), style: const TextStyle(color: blue, fontWeight: FontWeight.w900, fontSize: 18)),
+          IconButton(tooltip: 'Denemeyi sil', icon: const Icon(Icons.delete_outline, color: Colors.blueGrey), onPressed: () {
+            setState(() => exams.remove(e));
+            _save();
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Deneme kaydı silindi.')));
+          }),
+        ]),
+      ),
+      if (e.subjectResults.isNotEmpty)
+        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 14), child: Column(children: e.subjectResults.map((r) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(children: [
+            Expanded(child: Text(r.subject, style: const TextStyle(fontWeight: FontWeight.w700, color: navy))),
+            Text('D ${r.correct} · Y ${r.wrong} · B ${r.empty}', style: const TextStyle(color: Colors.blueGrey, fontSize: 12)),
+            const SizedBox(width: 10),
+            Text(r.net.toStringAsFixed(2), style: const TextStyle(color: blue, fontWeight: FontWeight.w900)),
+          ]),
+        )).toList())),
+    ])))),
   ]);
 
   Future<List<SubjectExamResult>?> _editSubjectResults() async {
