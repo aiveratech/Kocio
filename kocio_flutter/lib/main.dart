@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -82,6 +83,9 @@ class _StudentHomeState extends State<StudentHome> {
   final wrongController = TextEditingController();
   final emptyController = TextEditingController();
   bool loaded = false;
+  int focusSeconds = 25 * 60;
+  bool focusRunning = false;
+  Timer? focusTicker;
 
   @override
   void initState() { super.initState(); _load(); }
@@ -115,13 +119,14 @@ class _StudentHomeState extends State<StudentHome> {
 
   @override
   void dispose() {
+    focusTicker?.cancel();
     noteController.dispose(); examController.dispose(); correctController.dispose(); wrongController.dispose(); emptyController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final pages = [_dashboard(), _plan(), _analysis(), _notes(), _topics()];
+    final pages = [_dashboard(), _plan(), _analysis(), _notes(), _topics(), _focus()];
     return Scaffold(
       appBar: AppBar(
         title: Row(children: [
@@ -140,6 +145,7 @@ class _StudentHomeState extends State<StudentHome> {
           NavigationDestination(icon: Icon(Icons.analytics_outlined), label: 'Denemeler'),
           NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Koç notları'),
           NavigationDestination(icon: Icon(Icons.menu_book_outlined), label: 'Konular'),
+          NavigationDestination(icon: Icon(Icons.timer_outlined), label: 'Odak'),
         ],
       ),
     );
@@ -237,9 +243,77 @@ class _StudentHomeState extends State<StudentHome> {
     if (exams.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(18), child: Text('Henüz deneme kaydı yok.'))),
     if (exams.isNotEmpty) ...[
       _sectionTitle('Net gelişim grafiği'),
-      Card(child: Padding(padding: const EdgeInsets.all(14), child: SizedBox(height: 150, child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: exams.take(7).toList().reversed.map((e) { final maxNet = exams.take(7).fold<double>(1, (m, x) => x.net > m ? x.net : m); return Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [Text(e.net.toStringAsFixed(0), style: const TextStyle(fontSize: 10, color: navy)), const SizedBox(height: 4), Container(height: (e.net / maxNet * 100).clamp(4, 100).toDouble(), decoration: BoxDecoration(color: blue, borderRadius: BorderRadius.circular(6))), const SizedBox(height: 5), Text(e.date.substring(5), style: const TextStyle(fontSize: 9, color: Colors.blueGrey))]))); }).toList()))),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: SizedBox(
+            height: 150,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: exams.take(7).toList().reversed.map((e) {
+                final maxNet = exams.take(7).fold<double>(1, (m, x) => x.net > m ? x.net : m);
+                final barHeight = (e.net / maxNet * 100).clamp(4, 100).toDouble();
+                return Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Text(e.net.toStringAsFixed(0), style: const TextStyle(fontSize: 10, color: navy)),
+                        const SizedBox(height: 4),
+                        Container(height: barHeight, decoration: BoxDecoration(color: blue, borderRadius: BorderRadius.circular(6))),
+                        const SizedBox(height: 5),
+                        Text(e.date.substring(5), style: const TextStyle(fontSize: 9, color: Colors.blueGrey)),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+      ),
     ],
     ...exams.map((e) => Card(child: ListTile(title: Text(e.name, style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('${e.date} · D ${e.correct} / Y ${e.wrong} / B ${e.empty}'), trailing: Text(e.net.toStringAsFixed(2), style: const TextStyle(color: blue, fontWeight: FontWeight.w900, fontSize: 18))))),
+  ]);
+
+  void _toggleFocus() {
+    if (focusRunning) {
+      focusTicker?.cancel();
+      setState(() => focusRunning = false);
+      return;
+    }
+    setState(() => focusRunning = true);
+    focusTicker = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) { timer.cancel(); return; }
+      if (focusSeconds <= 1) {
+        timer.cancel();
+        setState(() { focusSeconds = 0; focusRunning = false; });
+      } else {
+        setState(() => focusSeconds--);
+      }
+    });
+  }
+
+  Widget _focus() => ListView(padding: const EdgeInsets.all(20), children: [
+    _sectionTitle('Odaklanma zamanı'),
+    const Text('Pomodoro yöntemiyle dikkatini tek bir işe ver. 25 dakika çalış, ardından mola ver.', style: TextStyle(color: Colors.blueGrey)),
+    const SizedBox(height: 28),
+    Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 20), child: Column(children: [
+      const Icon(Icons.self_improvement, color: blue, size: 42),
+      const SizedBox(height: 16),
+      Text('${(focusSeconds ~/ 60).toString().padLeft(2, '0')}:${(focusSeconds % 60).toString().padLeft(2, '0')}', style: const TextStyle(color: navy, fontSize: 54, fontWeight: FontWeight.w900, fontFeatures: [FontFeature.tabularFigures()])),
+      const SizedBox(height: 8),
+      Text(focusSeconds == 0 ? 'Oturum tamamlandı' : (focusRunning ? 'Odak oturumu sürüyor' : 'Hazır olduğunda başla'), style: const TextStyle(color: Colors.blueGrey)),
+      const SizedBox(height: 24),
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        FilledButton.icon(onPressed: focusSeconds == 0 ? null : _toggleFocus, icon: Icon(focusRunning ? Icons.pause : Icons.play_arrow), label: Text(focusRunning ? 'Duraklat' : 'Başlat')),
+        const SizedBox(width: 10),
+        OutlinedButton.icon(onPressed: () { focusTicker?.cancel(); setState(() { focusRunning = false; focusSeconds = 25 * 60; }); }, icon: const Icon(Icons.refresh), label: const Text('Sıfırla')),
+      ]),
+    ]))),
+    const SizedBox(height: 14),
+    const Card(child: ListTile(leading: Icon(Icons.tips_and_updates_outlined, color: blue), title: Text('Küçük ipucu'), subtitle: Text('Telefon bildirimlerini kapat ve bu oturum boyunca tek bir göreve odaklan.'))),
   ]);
 
   Widget _notes() => ListView(padding: const EdgeInsets.all(16), children: [
