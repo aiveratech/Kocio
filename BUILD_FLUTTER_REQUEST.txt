@@ -1,0 +1,1 @@
+Rebuild Flutter APK after narrowing analyzer to lib/ sources. Exclude auto-generated stale template test.
