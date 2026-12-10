@@ -151,6 +151,20 @@ class _StudentHomeState extends State<StudentHome> {
   int get completed => tasks.where((e) => e.done).length;
   int get minutes => tasks.where((e) => e.done).fold(0, (s, e) => s + e.minutes);
   double get progress => tasks.isEmpty ? 0 : completed / tasks.length;
+  TopicProgress? get weakestTopic {
+    final active = topics.where((t) => !t.completed).toList()
+      ..sort((a, b) => a.percent.compareTo(b.percent));
+    return active.isEmpty ? null : active.first;
+  }
+  double get averageTopicProgress => topics.isEmpty
+      ? 0
+      : topics.fold<int>(0, (sum, t) => sum + t.percent) / topics.length;
+  double get averageRecentNet {
+    if (exams.isEmpty) return 0;
+    final recent = exams.take(3).toList();
+    return recent.fold<double>(0, (sum, e) => sum + e.net) / recent.length;
+  }
+
   int get weeklyFocusMinutes => focusSessions.where((e) { final d = DateTime.tryParse(e.date); return d != null && DateTime.now().difference(d).inDays < 7 && !d.isAfter(DateTime.now()); }).fold(0, (sum, e) => sum + e.minutes);
 
   @override
@@ -242,7 +256,7 @@ class _StudentHomeState extends State<StudentHome> {
     GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.45, children: [
       _stat(Icons.check_circle_outline, '$completed/${tasks.length}', 'Tamamlanan görev'),
       _stat(Icons.trending_up, '$minutes dk', 'Çalışma süresi'),
-      _stat(Icons.calendar_month, '24 saat', 'Haftalık hedef'),
+      _stat(Icons.calendar_month, '$weeklyGoalHours saat', 'Haftalık hedef'),
       _stat(Icons.school_outlined, examGoal, 'Hedef sınav'),
     ]),
     const SizedBox(height: 16),
@@ -250,6 +264,38 @@ class _StudentHomeState extends State<StudentHome> {
     _sectionTitle('Bugünün çalışma planı', onTap: () => setState(() => tab = 1)),
     ...tasks.take(3).map((t) => _taskTile(t)),
     const SizedBox(height: 12),
+    Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Row(children: [
+            Icon(Icons.insights_outlined, color: blue),
+            SizedBox(width: 8),
+            Text('KOCIO gelişim özeti', style: TextStyle(color: navy, fontWeight: FontWeight.w900)),
+          ]),
+          const SizedBox(height: 10),
+          if (weakestTopic == null)
+            const Text('Konu takibindeki bütün başlıkları tamamladın. Yeni konular ekleyerek devam et.')
+          else ...[
+            Text('Öncelikli konu: ${weakestTopic!.topic}', style: const TextStyle(fontWeight: FontWeight.w800)),
+            Text('${weakestTopic!.subject} · mevcut ilerleme %${weakestTopic!.percent}', style: const TextStyle(color: Colors.blueGrey)),
+            const SizedBox(height: 8),
+            const Text('Öneri: Bu konuya kısa bir tekrar ve ardından soru çözümü ayır.', style: TextStyle(color: navy)),
+          ],
+          const SizedBox(height: 10),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            const Text('Genel konu ilerlemesi', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+            Text('%${averageTopicProgress.round()}', style: const TextStyle(color: blue, fontWeight: FontWeight.w900)),
+          ]),
+          const SizedBox(height: 5),
+          LinearProgressIndicator(value: averageTopicProgress / 100, minHeight: 7),
+          if (exams.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text('Son ${exams.take(3).length} deneme ortalaması: ${averageRecentNet.toStringAsFixed(2)} net', style: const TextStyle(color: navy, fontWeight: FontWeight.w700)),
+          ],
+        ]),
+      ),
+    ),
     _sectionTitle('Konu takibi', onTap: () => setState(() => tab = 4)),
     Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${topics.where((t) => t.completed).length}/${topics.length} konu tamamlandı', style: const TextStyle(fontWeight: FontWeight.bold, color: navy)), const SizedBox(height: 8), LinearProgressIndicator(value: topics.isEmpty ? 0 : topics.fold<int>(0, (a, t) => a + t.percent) / (topics.length * 100)), const SizedBox(height: 6), Text('Ortalama konu ilerlemesi %${topics.isEmpty ? 0 : (topics.fold<int>(0, (a, t) => a + t.percent) / topics.length).round()}', style: const TextStyle(color: Colors.blueGrey, fontSize: 12))]))),
     _sectionTitle('Son deneme', onTap: () => setState(() => tab = 2)),
