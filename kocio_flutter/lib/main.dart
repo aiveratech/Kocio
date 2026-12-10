@@ -175,7 +175,7 @@ class _StudentHomeState extends State<StudentHome> {
 
   Widget _stat(IconData icon, String value, String label) => Card(clipBehavior: Clip.antiAlias, child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [Icon(icon, color: blue, size: 23), const SizedBox(height: 6), FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, maxLines: 1, style: const TextStyle(color: navy, fontSize: 22, fontWeight: FontWeight.w900))), const SizedBox(height: 2), Flexible(child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.blueGrey, fontSize: 11, height: 1.1)))])));
   Widget _sectionTitle(String title, {VoidCallback? onTap}) => Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(title, style: const TextStyle(color: navy, fontWeight: FontWeight.w900, fontSize: 18)), if (onTap != null) TextButton(onPressed: onTap, child: const Text('Tümünü gör'))]));
-  Widget _taskTile(StudyTask task) => Card(child: CheckboxListTile(value: task.done, activeColor: blue, onChanged: (v) { setState(() => task.done = v ?? false); _save(); }, title: Text(task.title, style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text('${task.subject} · ${task.minutes} dakika'), controlAffinity: ListTileControlAffinity.leading, contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2)));
+  Widget _taskTile(StudyTask task) => Card(child: CheckboxListTile(value: task.done, activeColor: blue, onChanged: (v) { setState(() => task.done = v ?? false); _save(); }, title: Text(task.title, style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text('${task.subject} · ${task.minutes} dakika'), secondary: IconButton(tooltip: 'Görevi sil', icon: const Icon(Icons.delete_outline, color: Colors.blueGrey), onPressed: () { setState(() => tasks.remove(task)); _save(); }), controlAffinity: ListTileControlAffinity.leading, contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2)));
 
   Widget _plan() => ListView(padding: const EdgeInsets.all(16), children: [
     _sectionTitle('Çalışma planım'),
@@ -248,6 +248,6 @@ class _StudentHomeState extends State<StudentHome> {
     const SizedBox(height: 8),
     FilledButton.icon(onPressed: () { if (noteController.text.trim().isEmpty) return; setState(() { notes.insert(0, noteController.text.trim()); noteController.clear(); }); _save(); }, icon: const Icon(Icons.add), label: const Text('Not ekle')),
     const SizedBox(height: 12),
-    ...notes.map((n) => Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(n)))),
+    ...notes.map((n) => Dismissible(key: ValueKey(n + notes.indexOf(n).toString()), direction: DismissDirection.endToStart, onDismissed: (_) { setState(() => notes.remove(n)); _save(); }, background: Container(alignment: Alignment.centerRight, padding: const EdgeInsets.only(right: 20), color: Colors.red.shade100, child: const Icon(Icons.delete_outline, color: Colors.red)), child: Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(n))))),
   ]);
 }
