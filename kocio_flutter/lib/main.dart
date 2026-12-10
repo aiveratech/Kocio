@@ -416,6 +416,53 @@ class _StudentHomeState extends State<StudentHome> {
     subject.dispose(); task.dispose(); mins.dispose();
   }
 
+  Future<void> _generateSmartPlan() async {
+    final daily = TextEditingController(text: '180');
+    final count = TextEditingController(text: '6');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Akıllı haftalık plan'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('KOCIO, ilerlemesi düşük konulara öncelik vererek haftalık görevler oluştursun.'),
+          const SizedBox(height: 12),
+          TextField(controller: daily, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Günlük çalışma süresi (dakika)')),
+          TextField(controller: count, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Haftada çalışılacak gün (1–7)')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Plan oluştur')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) { daily.dispose(); count.dispose(); return; }
+    final dailyMinutes = (int.tryParse(daily.text) ?? 180).clamp(30, 600).toInt();
+    final studyDays = (int.tryParse(count.text) ?? 6).clamp(1, 7).toInt();
+    daily.dispose(); count.dispose();
+    final priorityTopics = topics.where((t) => !t.completed && t.percent < 100).toList()
+      ..sort((a, b) => a.percent.compareTo(b.percent));
+    if (priorityTopics.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önceliklendirilecek eksik konu bulunamadı.')));
+      return;
+    }
+    const days = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+    final generated = <WeekPlanEntry>[];
+    final minutesPerTopic = (dailyMinutes / 2).round().clamp(15, 180).toInt();
+    for (var i = 0; i < priorityTopics.length; i++) {
+      final topic = priorityTopics[i];
+      final day = days[i % studyDays];
+      generated.add(WeekPlanEntry(day, topic.subject, topic.topic, minutesPerTopic));
+    }
+    setState(() {
+      weekPlan.addAll(generated);
+      selectedDay = days.first;
+    });
+    await _save();
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('${generated.length} öncelikli konu haftalık plana eklendi.')),
+    );
+  }
+
   Widget _weeklyPlanner() {
     const days = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
     final dayItems = weekPlan.where((e) => e.day == selectedDay).toList();
@@ -444,6 +491,12 @@ class _StudentHomeState extends State<StudentHome> {
       const SizedBox(height: 12),
       if (dayItems.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('Bu gün için plan yok. Yeni görev ekleyebilirsin.'))),
       ...dayItems.map((e) => Card(child: CheckboxListTile(value: e.done, onChanged: (v) { setState(() => e.done = v ?? false); _save(); }, title: Text(e.task, style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text('${e.subject} · ${e.minutes} dakika'), secondary: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () { setState(() => weekPlan.remove(e)); _save(); })))),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: _generateSmartPlan,
+        icon: const Icon(Icons.auto_awesome),
+        label: const Text('Eksik konularımdan akıllı plan oluştur'),
+      ),
       const SizedBox(height: 8),
       FilledButton.icon(onPressed: _addWeekEntry, icon: const Icon(Icons.add), label: const Text('Güne görev ekle')),
     ]);
