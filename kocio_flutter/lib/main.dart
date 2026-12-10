@@ -192,10 +192,27 @@ class _StudentHomeState extends State<StudentHome> {
     return 'Çalışma düzenin dengeli görünüyor. İstikrarı koru ve yeni deneme sonuçlarını düzenli kaydet.';
   }
   void _openDailyRecovery() {
-    setState(() { tab = 1; coachingHistory.insert(0, '${DateTime.now().toIso8601String()} · Günlük görev yükü yüksek: önce en önemli iki görev'); });
+    final pending = tasks.where((task) => !task.done).toList()
+      ..sort((a, b) => a.minutes.compareTo(b.minutes));
+    if (pending.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Önceliklendirilecek bekleyen görev yok.')),
+      );
+      return;
+    }
+    setState(() {
+      // Tamamlanan görevleri koru; bekleyenleri kısa ve tamamlanabilir
+      // görevlerden başlayacak şekilde sırala.
+      tasks = [...tasks.where((task) => task.done), ...pending];
+      tab = 1;
+      coachingHistory.insert(
+        0,
+        '${DateTime.now().toIso8601String()} · Günlük görevler yeniden sıralandı: önce en kısa ${pending.length >= 2 ? 2 : pending.length} görev',
+      );
+    });
     _save();
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Önce en önemli iki günlük görevi tamamla; kalanları ardından yeniden planla.')),
+      SnackBar(content: Text('Görevler sürelerine göre sıralandı. Önce ${pending.take(2).map((task) => task.title).join(' ve ')} görevlerini tamamla.')),
     );
   }
 
