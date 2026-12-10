@@ -9,65 +9,69 @@ on:
 permissions:
   contents: read
 
+env:
+  CI: true
+
 jobs:
   build-apk:
+    name: Build KOCIO standalone demo APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Locate and extract KOCIO source ZIP
+      - name: Extract uploaded source archive
         shell: bash
         run: |
           ZIP_FILE="$(find . -maxdepth 1 -type f -iname 'KOCIO_v0.2.4*.zip' -print -quit)"
-          if [ -z "$ZIP_FILE" ]; then
-            echo "KOCIO v0.2.4 ZIP was not found in the repository root."
-            find . -maxdepth 2 -type f
-            exit 1
-          fi
+          test -n "$ZIP_FILE" || { echo "KOCIO v0.2.4 source ZIP missing"; exit 1; }
           mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
-          if [ ! -f extracted/kocio_mobile/package.json ]; then
-            echo "Expected extracted/kocio_mobile/package.json was not found."
-            find extracted -maxdepth 3 -type f | head -100
-            exit 1
-          fi
+          test -f extracted/kocio_mobile/package.json
+          test -f extracted/kocio_mobile/capacitor.config.ts
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: extracted/kocio_mobile/package.json
 
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
 
-      - name: Install dependencies and build web app
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        working-directory: extracted/kocio_mobile
+        run: npm install --no-audit --no-fund
+
+      - name: Build standalone web application
+        working-directory: extracted/kocio_mobile
+        env:
+          VITE_DEMO_MODE: "true"
+          VITE_API_BASE_URL: ""
+        run: npm run build
+
+      - name: Generate Android project and sync Capacitor
         working-directory: extracted/kocio_mobile
         run: |
-          npm install --no-audit --no-fund
-          npm run build
-
-      - name: Generate Android project and sync
-        working-directory: extracted/kocio_mobile
-        run: |
-          if [ ! -d android ]; then
-            npx cap add android
-          fi
+          npx cap add android
           npx cap sync android
 
       - name: Build debug APK
         working-directory: extracted/kocio_mobile/android
-        run: ./gradlew assembleDebug --no-daemon
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
 
-      - name: Upload APK artifact
+      - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: KOCIO-Android-debug
+          name: KOCIO-Android-debug-APK
           path: extracted/kocio_mobile/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
