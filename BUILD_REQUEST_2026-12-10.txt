@@ -1,0 +1,1 @@
+Build latest DemoMode.next.tsx with device-local persistence for tasks, notes and exam history.
