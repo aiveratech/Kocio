@@ -171,6 +171,38 @@ class _StudentHomeState extends State<StudentHome> {
   int get completed => tasks.where((e) => e.done).length;
   int get minutes => tasks.where((e) => e.done).fold(0, (s, e) => s + e.minutes);
   double get progress => tasks.isEmpty ? 0 : completed / tasks.length;
+  int get pendingTasks => tasks.where((e) => !e.done).length;
+  int get pendingWeekEntries => weekPlan.where((e) => !e.done).length;
+  TopicProgress? get criticalTopic {
+    final active = topics.where((t) => !t.completed && t.percent < 40).toList()
+      ..sort((a, b) => a.percent.compareTo(b.percent));
+    return active.isEmpty ? null : active.first;
+  }
+  String get coachingIntervention {
+    if (pendingTasks >= 3) return 'Günlük görev yükü birikiyor. Bugün önce en önemli iki görevi tamamla; kalanları gerçekçi sürelerle yeniden planla.';
+    if (mostDecliningSubject != null) return '${mostDecliningSubject!.subject} dersinde düşüş var. Son deneme yanlışlarını incele ve bu derse kısa tekrar + hedefli soru çözümü ekle.';
+    if (criticalTopic != null) return '${criticalTopic!.subject} dersindeki “${criticalTopic!.topic}” konusu kritik seviyede. Konu anlatımı sonrası temel seviye sorularla pekiştir.';
+    if (pendingWeekEntries >= 3) return 'Haftalık programda tamamlanmamış görevler birikmiş. Programı gözden geçirip öncelikleri yeniden sırala.';
+    if (pendingTasks > 0) return 'Bugün ${pendingTasks} tamamlanmamış görevin var. En kısa ve en önemli görevden başlayarak ilerle.';
+    return 'Çalışma düzenin dengeli görünüyor. İstikrarı koru ve yeni deneme sonuçlarını düzenli kaydet.';
+  }
+  void _addCoachingAction() {
+    final trend = mostDecliningSubject;
+    final topic = criticalTopic ?? weakestTopic;
+    final subject = trend?.subject ?? topic?.subject ?? 'Genel';
+    final title = trend != null
+        ? '${trend.subject} son deneme yanlış analizi'
+        : topic != null
+            ? '${topic.topic} tekrar ve temel soru çözümü'
+            : 'Haftalık hedef değerlendirmesi';
+    if (tasks.any((t) => !t.done && t.title == title)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bu koçluk önerisi planında zaten var.')));
+      return;
+    }
+    setState(() => tasks.insert(0, StudyTask(title, subject, 35)));
+    _save();
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Koçluk önerisi bugünkü planına eklendi.')));
+  }
   TopicProgress? get weakestTopic {
     final active = topics.where((t) => !t.completed).toList()
       ..sort((a, b) => a.percent.compareTo(b.percent));
@@ -392,6 +424,31 @@ class _StudentHomeState extends State<StudentHome> {
         const SizedBox(height: 10),
         SizedBox(width: double.infinity, child: FilledButton.tonalIcon(onPressed: _addWeakSubjectToToday, icon: const Icon(Icons.add_task), label: const Text('Bu dersi bugünkü plana ekle · 40 dk'))),
       ]))),
+    Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Row(children: [
+            Icon(Icons.support_agent, color: blue),
+            SizedBox(width: 8),
+            Text('KOCIO koç müdahale merkezi', style: TextStyle(color: navy, fontWeight: FontWeight.w900)),
+          ]),
+          const SizedBox(height: 8),
+          Text(coachingIntervention, style: const TextStyle(color: navy, height: 1.35)),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 6, children: [
+            Chip(avatar: const Icon(Icons.pending_actions, size: 16), label: Text('$pendingTasks bekleyen günlük görev')),
+            Chip(avatar: const Icon(Icons.calendar_month, size: 16), label: Text('$pendingWeekEntries haftalık görev')),
+          ]),
+          const SizedBox(height: 6),
+          SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
+            onPressed: _addCoachingAction,
+            icon: const Icon(Icons.playlist_add_check),
+            label: const Text('Öneriyi bugünkü plana ekle · 35 dk'),
+          )),
+        ]),
+      ),
+    ),
     _sectionTitle('Konu takibi', onTap: () => setState(() => tab = 4)),
     Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${topics.where((t) => t.completed).length}/${topics.length} konu tamamlandı', style: const TextStyle(fontWeight: FontWeight.bold, color: navy)), const SizedBox(height: 8), LinearProgressIndicator(value: topics.isEmpty ? 0 : topics.fold<int>(0, (a, t) => a + t.percent) / (topics.length * 100)), const SizedBox(height: 6), Text('Ortalama konu ilerlemesi %${topics.isEmpty ? 0 : (topics.fold<int>(0, (a, t) => a + t.percent) / topics.length).round()}', style: const TextStyle(color: Colors.blueGrey, fontSize: 12))]))),
     _sectionTitle('Son deneme', onTap: () => setState(() => tab = 2)),
