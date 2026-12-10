@@ -192,8 +192,24 @@ class _StudentHomeState extends State<StudentHome> {
     return 'Çalışma düzenin dengeli görünüyor. İstikrarı koru ve yeni deneme sonuçlarını düzenli kaydet.';
   }
   void _openDailyRecovery() {
-    final pending = tasks.where((task) => !task.done).toList()
-      ..sort((a, b) => a.minutes.compareTo(b.minutes));
+    final pending = tasks.where((task) => !task.done).toList();
+    int priorityScore(StudyTask task) {
+      var score = 0;
+      final subject = task.subject.trim().toLowerCase();
+      if (mostDecliningSubject?.subject.toLowerCase() == subject) score += 100;
+      if (criticalTopic?.subject.toLowerCase() == subject) score += 80;
+      if (weakestTopic?.subject.toLowerCase() == subject) score += 50;
+      final matchingTopic = topics.where((topic) =>
+        topic.subject.toLowerCase() == subject &&
+        task.title.toLowerCase().contains(topic.topic.toLowerCase())
+      );
+      if (matchingTopic.isNotEmpty) score += 40;
+      return score;
+    }
+    pending.sort((a, b) {
+      final byPriority = priorityScore(b).compareTo(priorityScore(a));
+      return byPriority != 0 ? byPriority : a.minutes.compareTo(b.minutes);
+    });
     if (pending.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Önceliklendirilecek bekleyen görev yok.')),
@@ -201,8 +217,8 @@ class _StudentHomeState extends State<StudentHome> {
       return;
     }
     setState(() {
-      // Tamamlanan görevleri koru; bekleyenleri kısa ve tamamlanabilir
-      // görevlerden başlayacak şekilde sırala.
+      // Tamamlanan görevleri koru; akademik riski yüksek dersleri öncele,
+      // eşit öncelikte kısa ve tamamlanabilir görevleri öne al.
       tasks = [...tasks.where((task) => task.done), ...pending];
       tab = 1;
       coachingHistory.insert(
@@ -212,7 +228,7 @@ class _StudentHomeState extends State<StudentHome> {
     });
     _save();
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Görevler sürelerine göre sıralandı. Önce ${pending.take(2).map((task) => task.title).join(' ve ')} görevlerini tamamla.')),
+      SnackBar(content: Text('Akademik önceliklere göre sıralandı. Önce ${pending.take(2).map((task) => task.title).join(' ve ')} görevlerini tamamla.')),
     );
   }
 
