@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, BookOpen, CalendarDays, CheckCircle2, ClipboardList, GraduationCap, MessageCircle, Plus, Target, TrendingUp, BarChart3, Trophy, Trash2 } from 'lucide-react';
 
@@ -15,16 +15,32 @@ const subjects = ['Türkçe', 'Matematik', 'Tarih', 'Coğrafya', 'Vatandaşlık'
 const blankResults = (): SubjectResult[] => subjects.map(subject => ({ subject, correct: 0, wrong: 0, empty: 0 }));
 const netOf = (s: SubjectResult) => Math.max(0, s.correct - s.wrong / 4);
 const fmt = (n: number) => Number(n.toFixed(2)).toLocaleString('tr-TR');
+function readDemo<T>(key: string, fallback: T): T {
+  try {
+    if (typeof window === 'undefined') return fallback;
+    const saved = window.localStorage.getItem('kocio-demo-v1-' + key);
+    return saved ? JSON.parse(saved) as T : fallback;
+  } catch { return fallback; }
+}
 
 export default function DemoMode() {
-  const [name, setName] = useState('Demo Öğrenci');
-  const [tasks, setTasks] = useState(initialTasks);
+  const [name, setName] = useState(() => readDemo('name', 'Demo Öğrenci'));
+  const [tasks, setTasks] = useState(() => readDemo('tasks', initialTasks));
   const [note, setNote] = useState('');
-  const [notes, setNotes] = useState<string[]>(['Bugün hedefim 3 saat verimli çalışmak.']);
+  const [notes, setNotes] = useState<string[]>(() => readDemo('notes', ['Bugün hedefim 3 saat verimli çalışmak.']));
   const [active, setActive] = useState('plan');
   const [examTitle, setExamTitle] = useState('Haftalık Genel Deneme');
-  const [examResults, setExamResults] = useState(blankResults());
-  const [exams, setExams] = useState<Exam[]>([]);
+  const [examResults, setExamResults] = useState<SubjectResult[]>(() => readDemo('examResults', blankResults()));
+  const [exams, setExams] = useState<Exam[]>(() => readDemo('exams', []));
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('kocio-demo-v1-name', JSON.stringify(name));
+      window.localStorage.setItem('kocio-demo-v1-tasks', JSON.stringify(tasks));
+      window.localStorage.setItem('kocio-demo-v1-notes', JSON.stringify(notes));
+      window.localStorage.setItem('kocio-demo-v1-examResults', JSON.stringify(examResults));
+      window.localStorage.setItem('kocio-demo-v1-exams', JSON.stringify(exams));
+    } catch { /* Device storage may be unavailable; demo remains usable in memory. */ }
+  }, [name, tasks, notes, examResults, exams]);
   const completed = tasks.filter(task => task.done).length;
   const progress = Math.round((completed / tasks.length) * 100);
   const totalMinutes = useMemo(() => tasks.filter(task => task.done).reduce((sum, task) => sum + task.minutes, 0), [tasks]);
