@@ -120,7 +120,8 @@ class _StudentHomeState extends State<StudentHome> {
   ];
   List<String> notes = ['Bugün hedefim 3 saat verimli çalışmak.'];
   List<String> coachingHistory = [];
-  List<String> coachAgenda = [];\n  List<CoachFeedback> coachFeedbacks = [];
+  List<String> coachAgenda = [ ];
+  List<CoachFeedback> coachFeedbacks = [];
   List<ExamRecord> exams = [];
   List<TopicProgress> topics = [
     TopicProgress('Türkçe', 'Paragrafta anlam', 70),
@@ -160,6 +161,8 @@ class _StudentHomeState extends State<StudentHome> {
       if (ch != null) coachingHistory = List<String>.from(jsonDecode(ch));
       final ca = p.getString('coachAgenda');
       if (ca != null) coachAgenda = List<String>.from(jsonDecode(ca));
+      final cf = p.getString('coachFeedbacks');
+      if (cf != null) coachFeedbacks = (jsonDecode(cf) as List).map((e) => CoachFeedback.fromJson(Map<String, dynamic>.from(e))).toList();
       final e = p.getString('exams');
       if (e != null) exams = (jsonDecode(e) as List).map((x) => ExamRecord.fromJson(x)).toList();
       final tp = p.getString('topics');
@@ -180,7 +183,8 @@ class _StudentHomeState extends State<StudentHome> {
     await p.setString('tasks', jsonEncode(tasks.map((e) => e.toJson()).toList()));
     await p.setString('notes', jsonEncode(notes));
     await p.setString('coachingHistory', jsonEncode(coachingHistory));
-    await p.setString('coachAgenda', jsonEncode(coachAgenda));\n    await p.setString('coachFeedbacks', jsonEncode(coachFeedbacks.map((e) => e.toJson()).toList()));
+    await p.setString('coachAgenda', jsonEncode(coachAgenda));
+    await p.setString('coachFeedbacks', jsonEncode(coachFeedbacks.map((e) => e.toJson()).toList()));
     await p.setString('exams', jsonEncode(exams.map((e) => e.toJson()).toList()));
     await p.setString('topics', jsonEncode(topics.map((e) => e.toJson()).toList()));
     await p.setInt('weeklyGoalHours', weeklyGoalHours);
