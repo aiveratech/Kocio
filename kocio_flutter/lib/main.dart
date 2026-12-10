@@ -401,10 +401,17 @@ class _StudentHomeState extends State<StudentHome> {
     ]),
     const SizedBox(height: 12),
     FilledButton.icon(onPressed: () {
-      final c = int.tryParse(correctController.text) ?? 0, w = int.tryParse(wrongController.text) ?? 0, e = int.tryParse(emptyController.text) ?? 0;
-      if (c+w+e == 0) return;
-      setState(() { exams.insert(0, ExamRecord(examController.text.trim().isEmpty ? 'Deneme sınavı' : examController.text.trim(), DateTime.now().toLocal().toString().substring(0, 10), c, w, e)); });
+      final c = int.tryParse(correctController.text);
+      final w = int.tryParse(wrongController.text);
+      final e = int.tryParse(emptyController.text);
+      final name = examController.text.trim();
+      if (name.isEmpty || c == null || w == null || e == null || c < 0 || w < 0 || e < 0 || c + w + e == 0) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Deneme adını ve doğru, yanlış, boş sayılarını geçerli ve sıfırdan küçük olmayacak şekilde gir.')));
+        return;
+      }
+      setState(() { exams.insert(0, ExamRecord(name, DateTime.now().toLocal().toString().substring(0, 10), c, w, e)); });
       correctController.clear(); wrongController.clear(); emptyController.clear(); _save();
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Deneme sonucu kaydedildi.')));
     }, icon: const Icon(Icons.save_outlined), label: const Text('Denemeyi kaydet')),
     const SizedBox(height: 16),
     _sectionTitle('Deneme geçmişim'),
@@ -442,7 +449,18 @@ class _StudentHomeState extends State<StudentHome> {
         ),
       ),
     ],
-    ...exams.map((e) => Card(child: ListTile(title: Text(e.name, style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('${e.date} · D ${e.correct} / Y ${e.wrong} / B ${e.empty}'), trailing: Text(e.net.toStringAsFixed(2), style: const TextStyle(color: blue, fontWeight: FontWeight.w900, fontSize: 18))))),
+    ...exams.map((e) => Card(child: ListTile(
+      title: Text(e.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+      subtitle: Text('${e.date} · D ${e.correct} / Y ${e.wrong} / B ${e.empty}'),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        Text(e.net.toStringAsFixed(2), style: const TextStyle(color: blue, fontWeight: FontWeight.w900, fontSize: 18)),
+        IconButton(tooltip: 'Denemeyi sil', icon: const Icon(Icons.delete_outline, color: Colors.blueGrey), onPressed: () {
+          setState(() => exams.remove(e));
+          _save();
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Deneme kaydı silindi.')));
+        }),
+      ]),
+    ))),
   ]);
 
   void _toggleFocus() {
