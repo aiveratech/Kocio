@@ -431,7 +431,16 @@ class _StudentHomeState extends State<StudentHome> {
         LinearProgressIndicator(value: total == 0 ? 0 : done / total, minHeight: 8),
       ]))),
       const SizedBox(height: 8),
-      SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: days.map((d) => Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(label: Text(d), selected: selectedDay == d, onSelected: (_) => setState(() => selectedDay = d)))).toList())),
+      Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: days.map((d) => ChoiceChip(
+          visualDensity: VisualDensity.compact,
+          label: Text(d),
+          selected: selectedDay == d,
+          onSelected: (_) => setState(() => selectedDay = d),
+        )).toList(),
+      ),
       const SizedBox(height: 12),
       if (dayItems.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('Bu gün için plan yok. Yeni görev ekleyebilirsin.'))),
       ...dayItems.map((e) => Card(child: CheckboxListTile(value: e.done, onChanged: (v) { setState(() => e.done = v ?? false); _save(); }, title: Text(e.task, style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text('${e.subject} · ${e.minutes} dakika'), secondary: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () { setState(() => weekPlan.remove(e)); _save(); })))),
