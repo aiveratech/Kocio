@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const navy = Color(0xFF102B54);
@@ -865,7 +866,67 @@ class _StudentHomeState extends State<StudentHome> {
     const Card(child: ListTile(leading: Icon(Icons.tips_and_updates_outlined, color: blue), title: Text('Küçük ipucu'), subtitle: Text('Telefon bildirimlerini kapat ve bu oturum boyunca tek bir göreve odaklan.'))),
   ]);
 
+
+  String _buildProgressReport() {
+    final completedWeek = weekPlan.where((e) => e.done).length;
+    final latestExams = exams.take(3).toList();
+    final topicLines = topics.take(8).map((t) => '- ${t.subject}: ${t.topic} (%${t.percent}${t.completed ? ', tamamlandı' : ''})').join('\\n');
+    final examLines = latestExams.isEmpty
+        ? 'Henüz deneme kaydı yok.'
+        : latestExams.map((e) => '- ${e.name} (${e.date}): ${e.net.toStringAsFixed(2)} net').join('\\n');
+    return [
+      'KOCIO | ÖĞRENCİ GELİŞİM RAPORU',
+      'Öğrenci: $student',
+      'Hedef sınav: $examGoal',
+      'Hedef: $targetNote',
+      '',
+      'GÜNLÜK ÇALIŞMA',
+      'Tamamlanan görev: $completed / ${tasks.length}',
+      'Tamamlanan görev süresi: $minutes dakika',
+      '',
+      'HAFTALIK PROGRAM',
+      'Tamamlanan görev: $completedWeek / ${weekPlan.length}',
+      'Tamamlanan süre: ${weekPlan.where((e) => e.done).fold<int>(0, (s, e) => s + e.minutes)} / ${weekPlan.fold<int>(0, (s, e) => s + e.minutes)} dakika',
+      '',
+      'KONU İLERLEMESİ',
+      topicLines.isEmpty ? 'Konu kaydı yok.' : topicLines,
+      '',
+      'SON DENEMELER',
+      examLines,
+      '',
+      'KOCIO KOÇ DEĞERLENDİRMESİ',
+      coachingIntervention,
+      '',
+      'Not: Bu rapor uygulamadaki kayıtlar kullanılarak otomatik oluşturulmuştur.'
+    ].join('\\n');
+  }
+
+  Future<void> _copyProgressReport() async {
+    await Clipboard.setData(ClipboardData(text: _buildProgressReport()));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Öğrenci gelişim raporu panoya kopyalandı.')),
+      );
+    }
+  }
+
   Widget _notes() => ListView(padding: const EdgeInsets.all(16), children: [
+    _sectionTitle('Öğrenci gelişim raporu'),
+    const Text('Deneme, konu, çalışma ve koç değerlendirmesini tek raporda topla.' , style: TextStyle(color: Colors.blueGrey)),
+    const SizedBox(height: 10),
+    Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(student, style: const TextStyle(fontWeight: FontWeight.w900, color: navy, fontSize: 17)),
+      Text('Hedef: $examGoal · Günlük görev: $completed / ${tasks.length}', style: const TextStyle(color: Colors.blueGrey)),
+      const Divider(height: 22),
+      Text('Konu ortalaması: %${averageTopicProgress.round()}'),
+      Text('Son denemelerin ortalama neti: ${averageRecentNet.toStringAsFixed(2)}'),
+      Text('Haftalık odak: ${(weeklyFocusMinutes / 60).toStringAsFixed(1)} saat'),
+      const SizedBox(height: 8),
+      Text(coachingIntervention, style: const TextStyle(color: navy)),
+      const SizedBox(height: 12),
+      SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _copyProgressReport, icon: const Icon(Icons.copy_all), label: const Text('Raporu kopyala'))),
+    ]))),
+    const SizedBox(height: 14),
     _sectionTitle('Koç notlarım'),
     TextField(controller: noteController, minLines: 2, maxLines: 4, decoration: const InputDecoration(hintText: 'Yeni notunu yaz...', border: OutlineInputBorder())),
     const SizedBox(height: 8),
