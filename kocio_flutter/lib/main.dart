@@ -110,6 +110,7 @@ class _StudentHomeState extends State<StudentHome> {
     StudyTask('Türkiye’nin iklimi', 'Coğrafya', 30),
   ];
   List<String> notes = ['Bugün hedefim 3 saat verimli çalışmak.'];
+  List<String> coachingHistory = [];
   List<ExamRecord> exams = [];
   List<TopicProgress> topics = [
     TopicProgress('Türkçe', 'Paragrafta anlam', 70),
@@ -144,6 +145,8 @@ class _StudentHomeState extends State<StudentHome> {
       if (t != null) tasks = (jsonDecode(t) as List).map((e) => StudyTask.fromJson(e)).toList();
       final n = p.getString('notes');
       if (n != null) notes = List<String>.from(jsonDecode(n));
+      final ch = p.getString('coachingHistory');
+      if (ch != null) coachingHistory = List<String>.from(jsonDecode(ch));
       final e = p.getString('exams');
       if (e != null) exams = (jsonDecode(e) as List).map((x) => ExamRecord.fromJson(x)).toList();
       final tp = p.getString('topics');
@@ -163,6 +166,7 @@ class _StudentHomeState extends State<StudentHome> {
     await p.setString('targetNote', targetNote);
     await p.setString('tasks', jsonEncode(tasks.map((e) => e.toJson()).toList()));
     await p.setString('notes', jsonEncode(notes));
+    await p.setString('coachingHistory', jsonEncode(coachingHistory));
     await p.setString('exams', jsonEncode(exams.map((e) => e.toJson()).toList()));
     await p.setString('topics', jsonEncode(topics.map((e) => e.toJson()).toList()));
     await p.setInt('weeklyGoalHours', weeklyGoalHours);
@@ -188,7 +192,8 @@ class _StudentHomeState extends State<StudentHome> {
     return 'Çalışma düzenin dengeli görünüyor. İstikrarı koru ve yeni deneme sonuçlarını düzenli kaydet.';
   }
   void _openDailyRecovery() {
-    setState(() => tab = 1);
+    setState(() { tab = 1; coachingHistory.insert(0, '${DateTime.now().toIso8601String()} · Günlük görev yükü yüksek: önce en önemli iki görev'); });
+    _save();
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Önce en önemli iki günlük görevi tamamla; kalanları ardından yeniden planla.')),
     );
@@ -215,7 +220,10 @@ class _StudentHomeState extends State<StudentHome> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bu koçluk önerisi planında zaten var.')));
       return;
     }
-    setState(() => tasks.insert(0, StudyTask(title, subject, 35)));
+    setState(() {
+      tasks.insert(0, StudyTask(title, subject, 35));
+      coachingHistory.insert(0, '${DateTime.now().toIso8601String()} · $subject: $title (35 dk)');
+    });
     _save();
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Koçluk önerisi bugünkü planına eklendi.')));
   }
@@ -988,6 +996,26 @@ class _StudentHomeState extends State<StudentHome> {
       Text(coachingIntervention, style: const TextStyle(color: navy)),
       const SizedBox(height: 12),
       SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _copyProgressReport, icon: const Icon(Icons.copy_all), label: const Text('Raporu kopyala'))),
+    ]))),
+    const SizedBox(height: 14),
+    _sectionTitle('Koç müdahale geçmişi'),
+    Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        const Text('Son koç aksiyonları', style: TextStyle(color: navy, fontWeight: FontWeight.w900)),
+        Text('${coachingHistory.length} kayıt', style: const TextStyle(color: Colors.blueGrey, fontSize: 12)),
+      ]),
+      const SizedBox(height: 8),
+      if (coachingHistory.isEmpty)
+        const Text('Henüz koç müdahalesi kaydedilmedi. Önerileri uyguladıkça geçmiş burada oluşacak.', style: TextStyle(color: Colors.blueGrey))
+      else
+        ...coachingHistory.take(5).map((entry) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Icon(Icons.history, color: blue, size: 18),
+            const SizedBox(width: 8),
+            Expanded(child: Text(entry.replaceFirst('T', ' ').substring(0, entry.length > 16 ? 16 : entry.length) + (entry.length > 16 ? entry.substring(16) : ''), style: const TextStyle(fontSize: 12, height: 1.35))),
+          ]),
+        )),
     ]))),
     const SizedBox(height: 14),
     _sectionTitle('Koç notlarım'),
