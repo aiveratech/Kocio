@@ -202,9 +202,16 @@ class _StudentHomeState extends State<StudentHome> {
   Future<void> _load() async {
     final p = await SharedPreferences.getInstance();
     if (!mounted) return;
+    final storedStudentId = p.getString('studentId');
+    final resolvedStudentId = storedStudentId ??
+        'stu_${DateTime.now().microsecondsSinceEpoch}';
+    if (storedStudentId == null) {
+      await p.setString('studentId', resolvedStudentId);
+    }
+    if (!mounted) return;
     setState(() {
       student = p.getString('student') ?? student;
-      studentId = p.getString('studentId') ?? 'stu_${DateTime.now().microsecondsSinceEpoch}';
+      studentId = resolvedStudentId;
       institutionName = p.getString('institutionName') ?? institutionName;
       coachName = p.getString('coachName') ?? coachName;
       examGoal = p.getString('examGoal') ?? examGoal;
@@ -655,6 +662,26 @@ class _StudentHomeState extends State<StudentHome> {
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('Öğrenci profili'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Card(
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            title: const Text('Yerel öğrenci kodu', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
+            subtitle: SelectableText(studentId, style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
+            trailing: IconButton(
+              tooltip: 'Kodu kopyala',
+              icon: const Icon(Icons.copy, color: blue),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: studentId));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Öğrenci kodu kopyalandı.')),
+                );
+              },
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Text('Bu kod şu an yalnızca cihazındaki öğrenci kaydını tanımlar; henüz giriş veya koç eşleştirme kodu değildir.', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
+        const SizedBox(height: 8),
         TextField(controller: name, decoration: const InputDecoration(labelText: 'Ad soyad')),
         TextField(controller: institution, decoration: const InputDecoration(labelText: 'Kurum / okul (isteğe bağlı)')),
         TextField(controller: coach, decoration: const InputDecoration(labelText: 'Sorumlu koç (isteğe bağlı)')),
