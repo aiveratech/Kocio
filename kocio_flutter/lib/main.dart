@@ -204,6 +204,21 @@ class _AccountAccessDialogState extends State<AccountAccessDialog> {
     } finally { if (mounted) setState(() => busy = false); }
   }
 
+  Future<void> resetPassword() async {
+    if (!supabaseConfigured || emailController.text.trim().isEmpty) {
+      setState(() => errorText = 'Önce e-posta adresini gir.');
+      return;
+    }
+    setState(() { busy = true; errorText = null; infoText = null; });
+    try {
+      await Supabase.instance.client.auth.resetPasswordForEmail(emailController.text.trim());
+      setState(() => infoText = 'Şifre yenileme bağlantısı e-posta adresine gönderildiyse gelen kutunu kontrol et.');
+    } on AuthException catch (e) {
+      setState(() => errorText = e.message);
+    } catch (_) {
+      setState(() => errorText = 'Şifre yenileme isteği gönderilemedi. Tekrar dene.');
+    } finally { if (mounted) setState(() => busy = false); }
+  }
   Future<void> signOut() async {
     setState(() => busy = true);
     try { await Supabase.instance.client.auth.signOut(); if (mounted) Navigator.of(context).pop(); }
@@ -240,6 +255,7 @@ class _AccountAccessDialogState extends State<AccountAccessDialog> {
           TextField(controller: passwordController, obscureText: true, autofillHints: [registering ? AutofillHints.newPassword : AutofillHints.password], decoration: const InputDecoration(labelText: 'Şifre (en az 6 karakter)', border: OutlineInputBorder())),
           const SizedBox(height: 8),
           TextButton(onPressed: busy ? null : () => setState(() { registering = !registering; errorText = null; infoText = null; }), child: Text(registering ? 'Zaten hesabın var mı? Giriş yap' : 'Hesabın yok mu? Kayıt ol')),
+          if (!registering) TextButton(onPressed: busy ? null : resetPassword, child: const Text('Şifremi unuttum')),
           if (infoText != null) Text(infoText!, style: const TextStyle(color: Colors.green)),
           if (errorText != null) Text(errorText!, style: const TextStyle(color: Colors.red)),
           const SizedBox(height: 8),
