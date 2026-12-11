@@ -93,11 +93,16 @@ class WeekPlanEntry {
 }
 
 class CoachFeedback {
-  CoachFeedback(this.coach, this.feedback, this.nextAction, this.date);
+  CoachFeedback(this.coach, this.feedback, this.nextAction, this.date, [this.actionDone = false]);
   String coach, feedback, nextAction, date;
-  Map<String, dynamic> toJson() => {'coach': coach, 'feedback': feedback, 'nextAction': nextAction, 'date': date};
+  bool actionDone;
+  Map<String, dynamic> toJson() => {
+    'coach': coach, 'feedback': feedback, 'nextAction': nextAction,
+    'date': date, 'actionDone': actionDone,
+  };
   factory CoachFeedback.fromJson(Map<String, dynamic> json) => CoachFeedback(
-    json['coach'] ?? 'Koç', json['feedback'] ?? '', json['nextAction'] ?? '', json['date'] ?? '',
+    json['coach'] ?? 'Koç', json['feedback'] ?? '', json['nextAction'] ?? '',
+    json['date'] ?? '', json['actionDone'] ?? false,
   );
 }
 
@@ -1024,6 +1029,14 @@ class _StudentHomeState extends State<StudentHome> {
     coach.dispose(); feedback.dispose(); action.dispose();
   }
 
+  void _toggleCoachAction(CoachFeedback entry, bool value) {
+    setState(() => entry.actionDone = value);
+    _save();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(value ? 'Koçunla belirlediğin adım tamamlandı.' : 'Adım yeniden bekliyor olarak işaretlendi.'),
+    ));
+  }
+
   Future<void> _deleteCoachFeedback(int index) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -1148,7 +1161,18 @@ class _StudentHomeState extends State<StudentHome> {
           IconButton(tooltip: 'Geri bildirimi sil', visualDensity: VisualDensity.compact, onPressed: () => _deleteCoachFeedback(coachFeedbacks.indexOf(entry)), icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 19)),
         ]),
         const SizedBox(height: 8), Text(entry.feedback),
-        if (entry.nextAction.isNotEmpty) ...[const Divider(height: 18), const Text('SONRAKİ ADIM', style: TextStyle(color: blue, fontSize: 10, fontWeight: FontWeight.w900)), const SizedBox(height: 4), Text(entry.nextAction, style: const TextStyle(color: navy))],
+        if (entry.nextAction.isNotEmpty) ...[
+          const Divider(height: 18),
+          const Text('SONRAKİ ADIM', style: TextStyle(color: blue, fontSize: 10, fontWeight: FontWeight.w900)),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            value: entry.actionDone,
+            onChanged: (value) => _toggleCoachAction(entry, value ?? false),
+            title: Text(entry.nextAction, style: TextStyle(color: navy, decoration: entry.actionDone ? TextDecoration.lineThrough : null)),
+            subtitle: Text(entry.actionDone ? 'Tamamlandı' : 'Takip bekliyor'),
+          ),
+        ],
       ])))),
     const SizedBox(height: 14),
     _sectionTitle('Koç görüşme gündemim'),
