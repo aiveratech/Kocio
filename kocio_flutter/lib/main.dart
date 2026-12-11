@@ -159,6 +159,9 @@ class StudentHome extends StatefulWidget {
 class _StudentHomeState extends State<StudentHome> {
   int tab = 0;
   String student = 'Demo Öğrenci';
+  String studentId = '';
+  String institutionName = '';
+  String coachName = '';
   String examGoal = 'KPSS';
   String targetNote = 'Hedefini belirle';
   List<StudyTask> tasks = [
@@ -201,6 +204,9 @@ class _StudentHomeState extends State<StudentHome> {
     if (!mounted) return;
     setState(() {
       student = p.getString('student') ?? student;
+      studentId = p.getString('studentId') ?? 'stu_${DateTime.now().microsecondsSinceEpoch}';
+      institutionName = p.getString('institutionName') ?? institutionName;
+      coachName = p.getString('coachName') ?? coachName;
       examGoal = p.getString('examGoal') ?? examGoal;
       targetNote = p.getString('targetNote') ?? targetNote;
       final t = p.getString('tasks');
@@ -230,6 +236,9 @@ class _StudentHomeState extends State<StudentHome> {
   Future<void> _save() async {
     final p = await SharedPreferences.getInstance();
     await p.setString('student', student);
+    await p.setString('studentId', studentId);
+    await p.setString('institutionName', institutionName);
+    await p.setString('coachName', coachName);
     await p.setString('examGoal', examGoal);
     await p.setString('targetNote', targetNote);
     await p.setString('tasks', jsonEncode(tasks.map((e) => e.toJson()).toList()));
@@ -639,22 +648,32 @@ class _StudentHomeState extends State<StudentHome> {
 
   Future<void> _editProfile() async {
     final name = TextEditingController(text: student);
+    final institution = TextEditingController(text: institutionName);
+    final coach = TextEditingController(text: coachName);
     final exam = TextEditingController(text: examGoal);
     final target = TextEditingController(text: targetNote);
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('Öğrenci profili'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         TextField(controller: name, decoration: const InputDecoration(labelText: 'Ad soyad')),
+        TextField(controller: institution, decoration: const InputDecoration(labelText: 'Kurum / okul (isteğe bağlı)')),
+        TextField(controller: coach, decoration: const InputDecoration(labelText: 'Sorumlu koç (isteğe bağlı)')),
         TextField(controller: exam, decoration: const InputDecoration(labelText: 'Hedef sınav (KPSS, YKS, LGS...)')),
         TextField(controller: target, decoration: const InputDecoration(labelText: 'Hedefin / hedef puanın')),
       ])),
       actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Kaydet'))],
     ));
     if (ok == true && mounted) {
-      setState(() { student = name.text.trim().isEmpty ? 'Öğrenci' : name.text.trim(); examGoal = exam.text.trim().isEmpty ? 'Genel' : exam.text.trim(); targetNote = target.text.trim().isEmpty ? 'Hedefini belirle' : target.text.trim(); });
+      setState(() {
+        student = name.text.trim().isEmpty ? 'Öğrenci' : name.text.trim();
+        institutionName = institution.text.trim();
+        coachName = coach.text.trim();
+        examGoal = exam.text.trim().isEmpty ? 'Genel' : exam.text.trim();
+        targetNote = target.text.trim().isEmpty ? 'Hedefini belirle' : target.text.trim();
+      });
       _save();
     }
-    name.dispose(); exam.dispose(); target.dispose();
+    name.dispose(); institution.dispose(); coach.dispose(); exam.dispose(); target.dispose();
   }
 
   void _addPriorityTopicToToday() {
@@ -1158,6 +1177,9 @@ class _StudentHomeState extends State<StudentHome> {
     return [
       'KOCIO | ÖĞRENCİ GELİŞİM RAPORU',
       'Öğrenci: $student',
+      'Öğrenci kayıt kodu: $studentId',
+      'Kurum: ${institutionName.isEmpty ? 'Belirtilmedi' : institutionName}',
+      'Sorumlu koç: ${coachName.isEmpty ? 'Atanmadı' : coachName}',
       'Hedef sınav: $examGoal',
       'Hedef: $targetNote',
       '',
