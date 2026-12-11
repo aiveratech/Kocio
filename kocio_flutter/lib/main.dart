@@ -196,7 +196,7 @@ class _AccountAccessDialogState extends State<AccountAccessDialog> {
     try {
       final auth = Supabase.instance.client.auth;
       if (registering) {
-        final response = await auth.signUp(email: emailController.text.trim(), password: passwordController.text, data: {'display_name': nameController.text.trim()});
+        final response = await auth.signUp(email: emailController.text.trim(), password: passwordController.text, data: {'display_name': nameController.text.trim()}, emailRedirectTo: 'com.kocio.app://login-callback');
         if (response.session == null) {
           setState(() => infoText = 'Kayıt isteği alındı. E-posta doğrulamasını tamamla, ardından giriş yap.');
         } else if (mounted) { await widget.onAuthenticated?.call(); Navigator.of(context).pop(); }
