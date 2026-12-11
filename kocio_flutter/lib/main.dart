@@ -1328,38 +1328,56 @@ class _StudentHomeState extends State<StudentHome> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Deneme sonuçlarını eşitle'),
-        content: Text('${exams.length} deneme sonucu KOCIO hesabına aktarılacak. Her deneme için yeni bulut kaydı oluşturulur. Devam edilsin mi?'),
+        content: Text('${exams.length} yerel deneme sonucu kontrol edilecek. Bulutta zaten bulunan kayıtlar yeniden eklenmeyecek. Devam edilsin mi?'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Eşitle')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Kontrol et ve eşitle')),
         ],
       ),
     );
     if (confirmed != true || !mounted) return;
     final userId = Supabase.instance.client.auth.currentUser!.id;
     try {
-      await Supabase.instance.client.from('exam_records').insert(
-        exams.map((exam) {
-          final parsedDate = DateTime.tryParse(exam.date);
-          return {
+      final client = Supabase.instance.client;
+      final existingRows = await client.from('exam_records').select('name,taken_at,correct,wrong,empty').eq('student_user_id', userId);
+      String recordKey(String name, DateTime takenAt, int correct, int wrong, int empty) =>
+          '${name.trim()}|${takenAt.toUtc().millisecondsSinceEpoch}|$correct|$wrong|$empty';
+      final existingKeys = existingRows.map((row) => recordKey(
+        row['name'] as String,
+        DateTime.parse(row['taken_at'] as String),
+        (row['correct'] as num).toInt(),
+        (row['wrong'] as num).toInt(),
+        (row['empty'] as num).toInt(),
+      )).toSet();
+      final pendingRows = <Map<String, dynamic>>[];
+      for (final exam in exams) {
+        final parsedDate = DateTime.tryParse(exam.date) ?? DateTime.now();
+        final takenAt = parsedDate.toUtc();
+        final key = recordKey(exam.name, takenAt, exam.correct, exam.wrong, exam.empty);
+        if (existingKeys.add(key)) {
+          pendingRows.add({
             'student_user_id': userId,
             'name': exam.name,
-            'taken_at': (parsedDate ?? DateTime.now()).toUtc().toIso8601String(),
+            'taken_at': takenAt.toIso8601String(),
             'correct': exam.correct,
             'wrong': exam.wrong,
             'empty': exam.empty,
             'subject_results': exam.subjectResults.map((result) => result.toJson()).toList(),
-          };
-        }).toList(),
-      );
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${exams.length} deneme sonucu buluta aktarıldı.')));
+          });
+        }
+      }
+      if (pendingRows.isEmpty) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bütün deneme sonuçları zaten bulutta kayıtlı. Yeni kayıt eklenmedi.')));
+        return;
+      }
+      await client.from('exam_records').insert(pendingRows);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${pendingRows.length} yeni deneme buluta aktarıldı. ${exams.length - pendingRows.length} tekrar kayıt atlandı.')));
     } on PostgrestException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Deneme eşitleme başarısız: ${e.message}')));
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Deneme sonuçları eşitlenemedi. Daha sonra tekrar dene.')));
     }
   }
-
   Future<void> _syncTopicsToCloud() async {
     if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önce Supabase hesabına giriş yapmalısın.')));
