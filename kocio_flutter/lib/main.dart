@@ -145,8 +145,7 @@ class CoachAssignment {
       done: isDone,
       id: json['id']?.toString(),
       assignedAt: json['assignedAt']?.toString(),
-      completedAt: json['completedAt']?.toString() ??
-          (isDone ? json['dueDate']?.toString() : null),
+      completedAt: json['completedAt']?.toString(),
     );
   }
 }
