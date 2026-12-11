@@ -1305,20 +1305,87 @@ class _StudentHomeState extends State<StudentHome> {
 
   Future<void> _syncProfileToCloud() async {
     if (!supabaseConfigured) return;
-    final user = Supabase.instance.client.auth.currentUser;
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
     if (user == null) return;
     try {
-      await Supabase.instance.client.from('profiles').update({
+      final remote = await client.from('profiles')
+          .select('display_name,exam_goal,target_note')
+          .eq('id', user.id)
+          .maybeSingle();
+      if (remote != null && mounted) {
+        setState(() {
+          final remoteName = (remote['display_name'] ?? '').toString().trim();
+          final remoteGoal = (remote['exam_goal'] ?? '').toString().trim();
+          final remoteTarget = (remote['target_note'] ?? '').toString().trim();
+          if (remoteName.isNotEmpty && student == 'Demo Öğrenci') student = remoteName;
+          if (remoteGoal.isNotEmpty && examGoal == 'KPSS') examGoal = remoteGoal;
+          if (remoteTarget.isNotEmpty && targetNote == 'Hedefini belirle') targetNote = remoteTarget;
+        });
+      }
+      await client.from('profiles').update({
         'display_name': student,
         'exam_goal': examGoal,
         'target_note': targetNote,
       }).eq('id', user.id);
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profilin KOCIO hesabına eşitlendi.')));
+      await _restoreCloudLearningData();
+      await _save();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profil, deneme sonuçları ve konu ilerlemen KOCIO hesabıyla eşitlendi.')));
     } on PostgrestException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Profil eşitleme başarısız: ${e.message}')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Bulut eşitleme başarısız: ${e.message}')));
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profil eşitlenemedi. Daha sonra tekrar dene.')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bulut eşitleme tamamlanamadı. Daha sonra tekrar dene.')));
     }
+  }
+
+  Future<void> _restoreCloudLearningData() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) return;
+    final remoteTopics = await client.from('topic_progress')
+        .select('subject,topic,percent,completed')
+        .eq('student_user_id', user.id);
+    final topicMap = <String, TopicProgress>{
+      for (final topic in topics) '${topic.subject.toLowerCase()}|${topic.topic.toLowerCase()}': topic,
+    };
+    for (final row in remoteTopics) {
+      final item = TopicProgress(
+        row['subject'] as String,
+        row['topic'] as String,
+        (row['percent'] as num).toInt(),
+        completed: row['completed'] == true,
+      );
+      topicMap['${item.subject.toLowerCase()}|${item.topic.toLowerCase()}'] = item;
+    }
+    final remoteExams = await client.from('exam_records')
+        .select('name,taken_at,correct,wrong,empty,subject_results')
+        .eq('student_user_id', user.id)
+        .order('taken_at', ascending: false);
+    final examMap = <String, ExamRecord>{
+      for (final exam in exams)
+        '${exam.name}|${exam.date}|${exam.correct}|${exam.wrong}|${exam.empty}': exam,
+    };
+    for (final row in remoteExams) {
+      final date = DateTime.parse(row['taken_at'] as String).toLocal().toIso8601String().substring(0, 10);
+      final results = ((row['subject_results'] as List?) ?? [])
+          .map((item) => SubjectExamResult.fromJson(Map<String, dynamic>.from(item as Map)))
+          .toList();
+      final exam = ExamRecord(
+        row['name'] as String,
+        date,
+        (row['correct'] as num).toInt(),
+        (row['wrong'] as num).toInt(),
+        (row['empty'] as num).toInt(),
+        subjectResults: results,
+      );
+      examMap['${exam.name}|${exam.date}|${exam.correct}|${exam.wrong}|${exam.empty}'] = exam;
+    }
+    if (!mounted) return;
+    setState(() {
+      topics = topicMap.values.toList();
+      exams = examMap.values.toList()
+        ..sort((a, b) => b.date.compareTo(a.date));
+    });
   }
 
   Future<void> _syncExamsToCloud() async {
