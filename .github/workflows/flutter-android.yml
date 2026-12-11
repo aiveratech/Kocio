@@ -30,22 +30,23 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          path = Path('android/app/src/main/AndroidManifest.xml')
-          manifest = path.read_text()
-          permission = '    <uses-permission android:name="android.permission.INTERNET" />\\n'
-          if 'android.permission.INTERNET' not in manifest:
-              manifest = manifest.replace('<manifest xmlns:android="http://schemas.android.com/apk/res/android">\\n', '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\\n' + permission)
-          deep_link = '''            <intent-filter>
-                          <action android:name="android.intent.action.VIEW" />
-                          <category android:name="android.intent.category.DEFAULT" />
-                          <category android:name="android.intent.category.BROWSABLE" />
-                          <data android:scheme="com.kocio.app" android:host="login-callback" />
-                      </intent-filter>
-          '''
-          if 'android:scheme="com.kocio.app"' not in manifest:
-              manifest = manifest.replace('            <intent-filter>\\n                <action android:name="android.intent.action.MAIN"/>', deep_link + '            <intent-filter>\\n                <action android:name="android.intent.action.MAIN"/>')
-          path.write_text(manifest)
-          print(manifest)
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          nl = chr(10)
+          root = '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
+          if 'android.permission.INTERNET' not in s:
+              s = s.replace(root, root + nl + '    <uses-permission android:name="android.permission.INTERNET" />', 1)
+          main = '            <intent-filter>' + nl + '                <action android:name="android.intent.action.MAIN"/>'
+          deeplink = ('            <intent-filter>' + nl
+              + '                <action android:name="android.intent.action.VIEW" />' + nl
+              + '                <category android:name="android.intent.category.DEFAULT" />' + nl
+              + '                <category android:name="android.intent.category.BROWSABLE" />' + nl
+              + '                <data android:scheme="com.kocio.app" android:host="login-callback" />' + nl
+              + '            </intent-filter>' + nl)
+          if 'android:scheme="com.kocio.app"' not in s:
+              s = s.replace(main, deeplink + main, 1)
+          p.write_text(s)
+          print(s)
           PY
       - name: Install packages
         working-directory: build_app
