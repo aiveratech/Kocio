@@ -541,6 +541,35 @@ class _StudentHomeState extends State<StudentHome> {
         ]),
       ),
     ),
+    Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.assignment_turned_in_outlined, color: blue),
+            const SizedBox(width: 8),
+            const Expanded(child: Text('Koçla belirlenen adımlar', style: TextStyle(color: navy, fontWeight: FontWeight.w900))),
+            Text('${coachFeedbacks.where((e) => e.nextAction.trim().isNotEmpty && e.actionDone).length}/${coachFeedbacks.where((e) => e.nextAction.trim().isNotEmpty).length}', style: const TextStyle(color: blue, fontWeight: FontWeight.w900)),
+          ]),
+          const SizedBox(height: 8),
+          Builder(builder: (context) {
+            final followUps = coachFeedbacks.where((e) => e.nextAction.trim().isNotEmpty).toList();
+            final done = followUps.where((e) => e.actionDone).length;
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              LinearProgressIndicator(value: followUps.isEmpty ? 0 : done / followUps.length, minHeight: 7),
+              const SizedBox(height: 7),
+              Text(followUps.isEmpty ? 'Koç görüşmesinden sonra belirlenen adımlar burada görünecek.' : '${followUps.length - done} adım bekliyor · ${done} adım tamamlandı', style: const TextStyle(color: Colors.blueGrey, fontSize: 12)),
+              const SizedBox(height: 8),
+              SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                onPressed: () => setState(() => tab = 3),
+                icon: const Icon(Icons.chat_bubble_outline),
+                label: const Text('Koç kayıtlarını görüntüle'),
+              )),
+            ]);
+          }),
+        ]),
+      ),
+    ),
     _sectionTitle('Konu takibi', onTap: () => setState(() => tab = 4)),
     Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${topics.where((t) => t.completed).length}/${topics.length} konu tamamlandı', style: const TextStyle(fontWeight: FontWeight.bold, color: navy)), const SizedBox(height: 8), LinearProgressIndicator(value: topics.isEmpty ? 0 : topics.fold<int>(0, (a, t) => a + t.percent) / (topics.length * 100)), const SizedBox(height: 6), Text('Ortalama konu ilerlemesi %${topics.isEmpty ? 0 : (topics.fold<int>(0, (a, t) => a + t.percent) / topics.length).round()}', style: const TextStyle(color: Colors.blueGrey, fontSize: 12))]))),
     _sectionTitle('Son deneme', onTap: () => setState(() => tab = 2)),
