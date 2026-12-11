@@ -1252,11 +1252,14 @@ class _StudentHomeState extends State<StudentHome> {
     ]))),
     const SizedBox(height: 14),
     _sectionTitle('Koçtan gelen görevler'),
-    const Text('Koç tarafından tanımlanan görevleri burada takip edebilirsin. Bu sürümde kayıtlar yalnızca bu cihazda tutulur.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+    const Text('Koçunun sana atadığı görevleri burada takip edebilirsin. Görev atama yetkisi koç paneline aittir. Bu sürümde ortak hesap ve sunucu eşitlemesi henüz etkin değildir.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
     const SizedBox(height: 8),
-    SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _addCoachAssignment, icon: const Icon(Icons.assignment_add), label: const Text('Koç görevi oluştur (demo)'))),
     if (coachAssignments.isEmpty)
-      const Card(child: Padding(padding: EdgeInsets.all(14), child: Text('Henüz atanmış görev yok.', style: TextStyle(color: Colors.blueGrey))))
+      const Card(child: Padding(padding: EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Henüz koç tarafından atanmış görev yok.', style: TextStyle(fontWeight: FontWeight.w700, color: navy)),
+        SizedBox(height: 5),
+        Text('Koç hesabı ve ortak bağlantı etkinleştirildiğinde atanan görevler burada görünecek.', style: TextStyle(color: Colors.blueGrey)),
+      ])))
     else
       ...coachAssignments.map((assignment) => Card(child: CheckboxListTile(
         value: assignment.done,
