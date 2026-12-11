@@ -3,12 +3,23 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 const navy = Color(0xFF102B54);
 const blue = Color(0xFF1677FF);
 const pale = Color(0xFFF5F8FD);
 
-void main() => runApp(const KocioApp());
+const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
+const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+bool get supabaseConfigured => supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (supabaseConfigured) {
+    await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
+  }
+  runApp(const KocioApp());
+}
 
 class KocioApp extends StatelessWidget {
   const KocioApp({super.key});
@@ -150,6 +161,95 @@ class CoachAssignment {
   }
 }
 
+class AccountAccessDialog extends StatefulWidget {
+  const AccountAccessDialog({super.key});
+  @override
+  State<AccountAccessDialog> createState() => _AccountAccessDialogState();
+}
+
+class _AccountAccessDialogState extends State<AccountAccessDialog> {
+  final emailController = TextEditingController();
+  final passwordController = TextEditingController();
+  final nameController = TextEditingController();
+  bool registering = false;
+  bool busy = false;
+  String? errorText;
+  String? infoText;
+
+  @override
+  void dispose() { emailController.dispose(); passwordController.dispose(); nameController.dispose(); super.dispose(); }
+
+  Future<void> submit() async {
+    if (!supabaseConfigured) return;
+    if (emailController.text.trim().isEmpty || passwordController.text.length < 6) {
+      setState(() => errorText = 'E-posta gir ve en az 6 karakterli bir şifre kullan.');
+      return;
+    }
+    setState(() { busy = true; errorText = null; infoText = null; });
+    try {
+      final auth = Supabase.instance.client.auth;
+      if (registering) {
+        final response = await auth.signUp(email: emailController.text.trim(), password: passwordController.text, data: {'display_name': nameController.text.trim()});
+        if (response.session == null) {
+          setState(() => infoText = 'Kayıt isteği alındı. E-posta doğrulamasını tamamla, ardından giriş yap.');
+        } else if (mounted) { Navigator.of(context).pop(); }
+      } else {
+        await auth.signInWithPassword(email: emailController.text.trim(), password: passwordController.text);
+        if (mounted) Navigator.of(context).pop();
+      }
+    } on AuthException catch (e) {
+      setState(() => errorText = e.message);
+    } catch (_) {
+      setState(() => errorText = 'İşlem tamamlanamadı. Bağlantını ve Supabase ayarlarını kontrol et.');
+    } finally { if (mounted) setState(() => busy = false); }
+  }
+
+  Future<void> signOut() async {
+    setState(() => busy = true);
+    try { await Supabase.instance.client.auth.signOut(); if (mounted) Navigator.of(context).pop(); }
+    catch (_) { setState(() => errorText = 'Oturum kapatılamadı. Tekrar dene.'); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final configured = supabaseConfigured;
+    final session = configured ? Supabase.instance.client.auth.currentSession : null;
+    return AlertDialog(
+      title: const Text('KOCIO hesabı'),
+      content: SingleChildScrollView(child: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (!configured) ...[
+          const Icon(Icons.cloud_off_outlined, color: blue, size: 38),
+          const SizedBox(height: 10),
+          const Text('Hesap bağlantısı henüz yapılandırılmadı.', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
+          const SizedBox(height: 6),
+          const Text('Supabase projesi oluşturulduğunda SUPABASE_URL ve SUPABASE_ANON_KEY derleme değişkenleri tanımlanacak. Yerel çalışma verilerin cihazında kalır.', style: TextStyle(color: Colors.blueGrey)),
+        ] else if (session != null) ...[
+          const Icon(Icons.verified_user_outlined, color: blue, size: 38),
+          const SizedBox(height: 10),
+          const Text('Oturum açık', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
+          Text(session.user.email ?? 'E-posta bilgisi yok'),
+          const SizedBox(height: 14),
+          FilledButton.icon(onPressed: busy ? null : signOut, icon: const Icon(Icons.logout), label: const Text('Oturumu kapat')),
+        ] else ...[
+          Text(registering ? 'Yeni öğrenci hesabı oluştur' : 'Hesabına giriş yap', style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
+          if (registering) ...[const SizedBox(height: 10), TextField(controller: nameController, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Ad soyad', border: OutlineInputBorder()))],
+          const SizedBox(height: 10),
+          TextField(controller: emailController, keyboardType: TextInputType.emailAddress, autofillHints: const [AutofillHints.email], decoration: const InputDecoration(labelText: 'E-posta', border: OutlineInputBorder())),
+          const SizedBox(height: 10),
+          TextField(controller: passwordController, obscureText: true, autofillHints: [registering ? AutofillHints.newPassword : AutofillHints.password], decoration: const InputDecoration(labelText: 'Şifre (en az 6 karakter)', border: OutlineInputBorder())),
+          const SizedBox(height: 8),
+          TextButton(onPressed: busy ? null : () => setState(() { registering = !registering; errorText = null; infoText = null; }), child: Text(registering ? 'Zaten hesabın var mı? Giriş yap' : 'Hesabın yok mu? Kayıt ol')),
+          if (infoText != null) Text(infoText!, style: const TextStyle(color: Colors.green)),
+          if (errorText != null) Text(errorText!, style: const TextStyle(color: Colors.red)),
+          const SizedBox(height: 8),
+          FilledButton(onPressed: busy ? null : submit, child: busy ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Text(registering ? 'Hesap oluştur' : 'Giriş yap')),
+        ],
+      ]))),
+      actions: [TextButton(onPressed: busy ? null : () => Navigator.of(context).pop(), child: const Text('Kapat'))],
+    );
+  }
+}
 class StudentHome extends StatefulWidget {
   const StudentHome({super.key});
   @override
@@ -422,7 +522,7 @@ class _StudentHomeState extends State<StudentHome> {
           const SizedBox(width: 12),
           const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('KOCIO', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1, color: navy)), Text('Öğrenci çalışma merkezi', style: TextStyle(fontSize: 11, color: Colors.blueGrey))]),
         ]),
-        actions: [IconButton(tooltip: 'Profil ve hedefler', onPressed: _editProfile, icon: const Icon(Icons.account_circle_outlined))],
+        actions: [IconButton(tooltip: 'KOCIO hesabı', onPressed: () => showDialog<void>(context: context, builder: (_) => const AccountAccessDialog()), icon: const Icon(Icons.account_circle_outlined)), IconButton(tooltip: 'Profil ve hedefler', onPressed: _editProfile, icon: const Icon(Icons.edit_outlined))],
       ),
       body: SafeArea(child: loaded ? pages[tab] : const Center(child: CircularProgressIndicator())),
       bottomNavigationBar: NavigationBar(
