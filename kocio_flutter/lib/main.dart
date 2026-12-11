@@ -9,8 +9,14 @@ const navy = Color(0xFF102B54);
 const blue = Color(0xFF1677FF);
 const pale = Color(0xFFF5F8FD);
 
-const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
-const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+const supabaseUrl = String.fromEnvironment(
+  'SUPABASE_URL',
+  defaultValue: 'https://csqhvfgpashptzztdstv.supabase.co',
+);
+const supabaseAnonKey = String.fromEnvironment(
+  'SUPABASE_ANON_KEY',
+  defaultValue: 'sb_publishable_7vvnr7zE30eAXwC3yb-Y_g_pMD69aGG',
+);
 bool get supabaseConfigured => supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
 
 Future<void> main() async {
