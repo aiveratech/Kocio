@@ -25,6 +25,19 @@ jobs:
           cp kocio_flutter/lib/main.dart build_app/lib/main.dart
           mkdir -p build_app/test
           cp kocio_flutter/test/*.dart build_app/test/
+      - name: Configure Android network permission
+        working-directory: build_app
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('android/app/src/main/AndroidManifest.xml')
+          manifest = path.read_text()
+          permission = '    <uses-permission android:name="android.permission.INTERNET" />\\n'
+          if 'android.permission.INTERNET' not in manifest:
+              manifest = manifest.replace('<manifest xmlns:android="http://schemas.android.com/apk/res/android">\\n', '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\\n' + permission)
+              path.write_text(manifest)
+          print(path.read_text())
+          PY
       - name: Install packages
         working-directory: build_app
         run: flutter pub get
