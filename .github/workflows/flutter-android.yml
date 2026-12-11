@@ -31,7 +31,7 @@ jobs:
         run: flutter analyze lib --no-fatal-infos
       - name: Build release APK
         working-directory: build_app
-        run: flutter build apk --release
+        run: flutter build apk --release --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
       - uses: actions/upload-artifact@v4
         with:
           name: KOCIO-Flutter-Android-release
