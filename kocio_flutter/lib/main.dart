@@ -162,7 +162,8 @@ class CoachAssignment {
 }
 
 class AccountAccessDialog extends StatefulWidget {
-  const AccountAccessDialog({super.key});
+  const AccountAccessDialog({super.key, this.onAuthenticated});
+  final Future<void> Function()? onAuthenticated;
   @override
   State<AccountAccessDialog> createState() => _AccountAccessDialogState();
 }
@@ -192,9 +193,10 @@ class _AccountAccessDialogState extends State<AccountAccessDialog> {
         final response = await auth.signUp(email: emailController.text.trim(), password: passwordController.text, data: {'display_name': nameController.text.trim()});
         if (response.session == null) {
           setState(() => infoText = 'Kayıt isteği alındı. E-posta doğrulamasını tamamla, ardından giriş yap.');
-        } else if (mounted) { Navigator.of(context).pop(); }
+        } else if (mounted) { await widget.onAuthenticated?.call(); Navigator.of(context).pop(); }
       } else {
         await auth.signInWithPassword(email: emailController.text.trim(), password: passwordController.text);
+        await widget.onAuthenticated?.call();
         if (mounted) Navigator.of(context).pop();
       }
     } on AuthException catch (e) {
@@ -538,7 +540,7 @@ class _StudentHomeState extends State<StudentHome> {
           const SizedBox(width: 12),
           const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('KOCIO', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1, color: navy)), Text('Öğrenci çalışma merkezi', style: TextStyle(fontSize: 11, color: Colors.blueGrey))]),
         ]),
-        actions: [IconButton(tooltip: 'KOCIO hesabı', onPressed: () => showDialog<void>(context: context, builder: (_) => const AccountAccessDialog()), icon: const Icon(Icons.account_circle_outlined)), IconButton(tooltip: 'Profil ve hedefler', onPressed: _editProfile, icon: const Icon(Icons.edit_outlined))],
+        actions: [IconButton(tooltip: 'KOCIO hesabı', onPressed: () => showDialog<void>(context: context, builder: (_) => AccountAccessDialog(onAuthenticated: _syncProfileToCloud)), icon: const Icon(Icons.account_circle_outlined)), IconButton(tooltip: 'Profil ve hedefler', onPressed: _editProfile, icon: const Icon(Icons.edit_outlined))],
       ),
       body: SafeArea(child: loaded ? pages[tab] : const Center(child: CircularProgressIndicator())),
       bottomNavigationBar: NavigationBar(
@@ -864,6 +866,25 @@ class _StudentHomeState extends State<StudentHome> {
     const SizedBox(height: 10),
     OutlinedButton.icon(onPressed: _addTask, icon: const Icon(Icons.add), label: const Text('Görev ekle')),
   ]);
+
+  Future<void> _syncProfileToCloud() async {
+    if (!supabaseConfigured) return;
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) return;
+    try {
+      await Supabase.instance.client.from('profiles').upsert({
+        'id': user.id,
+        'display_name': student,
+        'exam_goal': examGoal,
+        'target_note': targetNote,
+      });
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profilin KOCIO hesabına eşitlendi.')));
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Profil eşitleme başarısız: ${e.message}')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profil eşitlenemedi. Daha sonra tekrar dene.')));
+    }
+  }
 
   Future<void> _editProfile() async {
     final name = TextEditingController(text: student);
