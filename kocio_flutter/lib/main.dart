@@ -46,12 +46,16 @@ class KocioApp extends StatelessWidget {
 }
 
 class StudyTask {
-  StudyTask(this.title, this.subject, this.minutes, {this.done = false});
+  StudyTask(this.title, this.subject, this.minutes, {this.done = false, String? id})
+      : id = id ?? DateTime.now().microsecondsSinceEpoch.toString();
+  final String id;
   String title, subject;
   int minutes;
   bool done;
-  Map<String, dynamic> toJson() => {'title': title, 'subject': subject, 'minutes': minutes, 'done': done};
-  factory StudyTask.fromJson(Map<String, dynamic> j) => StudyTask(j['title'], j['subject'], j['minutes'], done: j['done'] ?? false);
+  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'subject': subject, 'minutes': minutes, 'done': done};
+  factory StudyTask.fromJson(Map<String, dynamic> j) => StudyTask(
+    j['title'], j['subject'], j['minutes'], done: j['done'] ?? false, id: j['id']?.toString(),
+  );
 }
 
 class SubjectExamResult {
@@ -1338,6 +1342,41 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+  Future<void> _syncStudentTasksToCloud() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (!supabaseConfigured || user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önce KOCIO hesabına giriş yapmalısın.')));
+      return;
+    }
+    if (tasks.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Eşitlenecek günlük görev bulunmuyor.')));
+      return;
+    }
+    try {
+      await client.from('study_tasks').upsert(
+        tasks.map((task) => {
+          'student_user_id': user.id,
+          'client_key': task.id,
+          'title': task.title,
+          'subject': task.subject,
+          'minutes': task.minutes,
+          'status': task.done ? 'completed' : 'pending',
+          'source': 'student',
+          'created_by_user_id': user.id,
+        }).toList(),
+        onConflict: 'student_user_id,client_key',
+      );
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${tasks.length} günlük görev bulutla eşitlendi.')),
+      );
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Görev eşitleme başarısız: ${e.message}')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Günlük görevler eşitlenemedi. Daha sonra tekrar dene.')));
+    }
+  }
+
   Future<void> _restoreCloudLearningData() async {
     final client = Supabase.instance.client;
     final user = client.auth.currentUser;
@@ -1356,6 +1395,24 @@ class _StudentHomeState extends State<StudentHome> {
         completed: row['completed'] == true,
       );
       topicMap['${item.subject.toLowerCase()}|${item.topic.toLowerCase()}'] = item;
+    }
+    final remoteTasks = await client.from('study_tasks')
+        .select('client_key,title,subject,minutes,status')
+        .eq('student_user_id', user.id)
+        .eq('source', 'student');
+    final taskMap = <String, StudyTask>{
+      for (final task in tasks) task.id: task,
+    };
+    for (final row in remoteTasks) {
+      final key = (row['client_key'] ?? '').toString();
+      if (key.isEmpty) continue;
+      taskMap[key] = StudyTask(
+        row['title'] as String,
+        (row['subject'] ?? 'Genel') as String,
+        (row['minutes'] as num).toInt(),
+        done: row['status'] == 'completed',
+        id: key,
+      );
     }
     final remoteExams = await client.from('exam_records')
         .select('name,taken_at,correct,wrong,empty,subject_results')
@@ -1383,6 +1440,7 @@ class _StudentHomeState extends State<StudentHome> {
     if (!mounted) return;
     setState(() {
       topics = topicMap.values.toList();
+      tasks = taskMap.values.toList();
       exams = examMap.values.toList()
         ..sort((a, b) => b.date.compareTo(a.date));
     });
@@ -1618,7 +1676,7 @@ class _StudentHomeState extends State<StudentHome> {
         TextField(controller: exam, decoration: const InputDecoration(labelText: 'Hedef sınav (KPSS, YKS, LGS...)')),
         TextField(controller: target, decoration: const InputDecoration(labelText: 'Hedefin / hedef puanın')),
       ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')), TextButton(onPressed: _loadStudentCloudTasks, child: const Text('Koç görevlerim')), TextButton(onPressed: _loadCloudFeedbackForMe, child: const Text('Koç geri bildirimlerim')), TextButton(onPressed: _syncTopicsToCloud, child: const Text('Konuları eşitle')), TextButton(onPressed: _syncExamsToCloud, child: const Text('Denemeleri eşitle')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Kaydet'))],
+      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')), TextButton(onPressed: _loadStudentCloudTasks, child: const Text('Koç görevlerim')), TextButton(onPressed: _loadCloudFeedbackForMe, child: const Text('Koç geri bildirimlerim')), TextButton(onPressed: _syncTopicsToCloud, child: const Text('Konuları eşitle')), TextButton(onPressed: _syncExamsToCloud, child: const Text('Denemeleri eşitle')), TextButton(onPressed: _syncStudentTasksToCloud, child: const Text('Günlük görevleri eşitle')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Kaydet'))],
     ));
     if (ok == true && mounted) {
       setState(() {
