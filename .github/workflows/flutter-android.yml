@@ -23,12 +23,17 @@ jobs:
           flutter create --project-name kocio --org com.kocio --platforms android build_app
           cp kocio_flutter/pubspec.yaml build_app/pubspec.yaml
           cp kocio_flutter/lib/main.dart build_app/lib/main.dart
+          mkdir -p build_app/test
+          cp kocio_flutter/test/*.dart build_app/test/
       - name: Install packages
         working-directory: build_app
         run: flutter pub get
       - name: Analyze
         working-directory: build_app
         run: flutter analyze lib --no-fatal-infos
+      - name: Run widget tests
+        working-directory: build_app
+        run: flutter test
       - name: Build release APK
         working-directory: build_app
         run: flutter build apk --release --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
