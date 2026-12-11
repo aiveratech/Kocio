@@ -883,25 +883,25 @@ class _StudentHomeState extends State<StudentHome> {
       final report = [
         'KOCIO | 7 GÜNLÜK ÖĞRENCİ GELİŞİM RAPORU',
         'Öğrenci: $name',
-        'Rapor tarihi: \${DateTime.now().toLocal().toString().substring(0, 10)}',
+        'Rapor tarihi: ${DateTime.now().toLocal().toString().substring(0, 10)}',
         '',
         'DENEME PERFORMANSI',
-        'Son 7 gündeki deneme sayısı: \${examRows.length}',
-        'Denemelerin ortalama neti: \${averageNet.toStringAsFixed(2)}',
+        'Son 7 gündeki deneme sayısı: ${examRows.length}',
+        'Denemelerin ortalama neti: ${averageNet.toStringAsFixed(2)}',
         if (examRows.isNotEmpty) ...examRows.map((row) {
           final net = ((row['correct'] as num?)?.toDouble() ?? 0) - ((row['wrong'] as num?)?.toDouble() ?? 0) / 4;
-          return '- \${row['name'] ?? 'Deneme'} · \${net.toStringAsFixed(2)} net · \${row['taken_at'] ?? ''}';
+          return '- ${row['name'] ?? 'Deneme'} · ${net.toStringAsFixed(2)} net · ${row['taken_at'] ?? ''}';
         }),
         '',
         'KONU DURUMU · EN DÜŞÜK 5 İLERLEME',
         if (topicRows.isEmpty) 'Konu ilerlemesi kaydı bulunmuyor.'
-        else ...topicRows.map((row) => '- \${row['subject'] ?? 'Ders'} / \${row['topic'] ?? 'Konu'}: %\${row['percent'] ?? 0}\${row['completed'] == true ? ' · Tamamlandı' : ''}'),
+        else ...topicRows.map((row) => '- ${row['subject'] ?? 'Ders'} / ${row['topic'] ?? 'Konu'}: %${row['percent'] ?? 0}${row['completed'] == true ? ' · Tamamlandı' : ''}'),
         '',
         'SON 7 GÜNDE ATANAN KOÇ GÖREVLERİ',
-        'Tamamlanan: $doneTasks / \${taskRows.length}',
+        'Tamamlanan: $doneTasks / ${taskRows.length}',
         'Tamamlanan süre: $doneMinutes / $totalMinutes dakika',
         if (taskRows.isEmpty) 'Bu hafta koç görevi kaydı bulunmuyor.'
-        else ...taskRows.map((row) => '- [\${row['status'] == 'completed' ? 'TAMAMLANDI' : 'BEKLİYOR'}] \${row['title'] ?? 'Görev'} · \${row['subject'] ?? 'Genel'} · \${row['minutes'] ?? 0} dk'),
+        else ...taskRows.map((row) => '- [${row['status'] == 'completed' ? 'TAMAMLANDI' : 'BEKLİYOR'}] ${row['title'] ?? 'Görev'} · ${row['subject'] ?? 'Genel'} · ${row['minutes'] ?? 0} dk'),
         '',
         'Not: Rapor, Supabase üzerinde bulunan ve erişim izni olan öğrenci kayıtlarından oluşturulmuştur. Konu listesi en düşük ilerlemeli 5 kaydı gösterir.',
       ].join('\n');
@@ -921,7 +921,7 @@ class _StudentHomeState extends State<StudentHome> {
         ),
       );
     } on PostgrestException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Haftalık rapor alınamadı: \${e.message}')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Haftalık rapor alınamadı: ${e.message}')));
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Haftalık rapor oluşturulamadı. Bağlantıyı kontrol et.')));
     }
