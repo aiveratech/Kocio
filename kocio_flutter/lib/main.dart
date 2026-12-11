@@ -106,6 +106,21 @@ class CoachFeedback {
   );
 }
 
+class CoachAssignment {
+  CoachAssignment(this.title, this.subject, this.minutes, this.dueDate, this.assignedBy, {this.done = false});
+  String title, subject, dueDate, assignedBy;
+  int minutes;
+  bool done;
+  Map<String, dynamic> toJson() => {
+    'title': title, 'subject': subject, 'minutes': minutes,
+    'dueDate': dueDate, 'assignedBy': assignedBy, 'done': done,
+  };
+  factory CoachAssignment.fromJson(Map<String, dynamic> json) => CoachAssignment(
+    json['title'] ?? '', json['subject'] ?? 'Genel', json['minutes'] ?? 30,
+    json['dueDate'] ?? '', json['assignedBy'] ?? 'Koç', done: json['done'] ?? false,
+  );
+}
+
 class StudentHome extends StatefulWidget {
   const StudentHome({super.key});
   @override
@@ -126,7 +141,7 @@ class _StudentHomeState extends State<StudentHome> {
   List<String> notes = ['Bugün hedefim 3 saat verimli çalışmak.'];
   List<String> coachingHistory = [];
   List<String> coachAgenda = [ ];
-  List<CoachFeedback> coachFeedbacks = [];
+  List<CoachFeedback> coachFeedbacks = [];\n  List<CoachAssignment> coachAssignments = [];
   List<ExamRecord> exams = [];
   List<TopicProgress> topics = [
     TopicProgress('Türkçe', 'Paragrafta anlam', 70),
@@ -168,6 +183,8 @@ class _StudentHomeState extends State<StudentHome> {
       if (ca != null) coachAgenda = List<String>.from(jsonDecode(ca));
       final cf = p.getString('coachFeedbacks');
       if (cf != null) coachFeedbacks = (jsonDecode(cf) as List).map((e) => CoachFeedback.fromJson(Map<String, dynamic>.from(e))).toList();
+      final cas = p.getString('coachAssignments');
+      if (cas != null) coachAssignments = (jsonDecode(cas) as List).map((e) => CoachAssignment.fromJson(Map<String, dynamic>.from(e))).toList();
       final e = p.getString('exams');
       if (e != null) exams = (jsonDecode(e) as List).map((x) => ExamRecord.fromJson(x)).toList();
       final tp = p.getString('topics');
@@ -190,6 +207,7 @@ class _StudentHomeState extends State<StudentHome> {
     await p.setString('coachingHistory', jsonEncode(coachingHistory));
     await p.setString('coachAgenda', jsonEncode(coachAgenda));
     await p.setString('coachFeedbacks', jsonEncode(coachFeedbacks.map((e) => e.toJson()).toList()));
+    await p.setString('coachAssignments', jsonEncode(coachAssignments.map((e) => e.toJson()).toList()));
     await p.setString('exams', jsonEncode(exams.map((e) => e.toJson()).toList()));
     await p.setString('topics', jsonEncode(topics.map((e) => e.toJson()).toList()));
     await p.setInt('weeklyGoalHours', weeklyGoalHours);
@@ -1024,6 +1042,49 @@ class _StudentHomeState extends State<StudentHome> {
   ]);
 
 
+  Future<void> _addCoachAssignment() async {
+    final title = TextEditingController();
+    final subject = TextEditingController(text: 'Genel');
+    final minutes = TextEditingController(text: '30');
+    final dueDate = TextEditingController(text: DateTime.now().add(const Duration(days: 1)).toIso8601String().substring(0, 10));
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Koç görevi oluştur'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: title, decoration: const InputDecoration(labelText: 'Görev / ödev')),
+          TextField(controller: subject, decoration: const InputDecoration(labelText: 'Ders')),
+          TextField(controller: minutes, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Tahmini süre (dakika)')),
+          TextField(controller: dueDate, decoration: const InputDecoration(labelText: 'Son tarih (YYYY-AA-GG)')),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Görevi ata')),
+        ],
+      ),
+    );
+    if (saved == true && mounted) {
+      final duration = int.tryParse(minutes.text.trim());
+      final date = DateTime.tryParse(dueDate.text.trim());
+      if (title.text.trim().isEmpty || duration == null || duration < 1 || duration > 600 || date == null) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Görev, 1–600 dakika arası süre ve geçerli tarih gir.')));
+      } else {
+        setState(() => coachAssignments.insert(0, CoachAssignment(
+          title.text.trim(), subject.text.trim().isEmpty ? 'Genel' : subject.text.trim(),
+          duration, dueDate.text.trim(), 'Koç',
+        )));
+        _save();
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Koç görevi öğrenci listesine eklendi.')));
+      }
+    }
+    title.dispose(); subject.dispose(); minutes.dispose(); dueDate.dispose();
+  }
+
+  void _toggleCoachAssignment(CoachAssignment assignment, bool done) {
+    setState(() => assignment.done = done);
+    _save();
+  }
+
   Future<void> _addCoachFeedback() async {
     final coach = TextEditingController();
     final feedback = TextEditingController();
@@ -1124,6 +1185,9 @@ class _StudentHomeState extends State<StudentHome> {
       'ÖĞRENCİNİN KOÇ GÖRÜŞME GÜNDEMİ',
       coachAgenda.isEmpty ? 'Öğrenci henüz görüşme gündemi oluşturmadı.' : coachAgenda.asMap().entries.map((e) => '${e.key + 1}. ${e.value}').join('\\n'),
       '',
+      'KOÇ TARAFINDAN ATANAN GÖREVLER',
+      coachAssignments.isEmpty ? 'Atanmış görev yok.' : coachAssignments.map((e) => '- [${e.done ? 'TAMAMLANDI' : 'BEKLİYOR'}] ${e.title} · ${e.subject} · ${e.minutes} dk · Son tarih: ${e.dueDate}').join('\\n'),
+      '',
       'KOÇ GERİ BİLDİRİMLERİ',
       coachFeedbacks.isEmpty ? 'Henüz koç geri bildirimi girilmedi.' : coachFeedbacks.take(5).map((e) => '- ${e.date} · ${e.coach}: ${e.feedback} ${e.nextAction.isEmpty ? '' : '| Sonraki adım: ${e.nextAction}'}').join('\\n'),
       '',
@@ -1185,6 +1249,21 @@ class _StudentHomeState extends State<StudentHome> {
           ]),
         )),
     ]))),
+    const SizedBox(height: 14),
+    _sectionTitle('Koçtan gelen görevler'),
+    const Text('Koç tarafından tanımlanan görevleri burada takip edebilirsin. Bu sürümde kayıtlar yalnızca bu cihazda tutulur.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+    const SizedBox(height: 8),
+    SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _addCoachAssignment, icon: const Icon(Icons.assignment_add), label: const Text('Koç görevi oluştur (demo)'))),
+    if (coachAssignments.isEmpty)
+      const Card(child: Padding(padding: EdgeInsets.all(14), child: Text('Henüz atanmış görev yok.', style: TextStyle(color: Colors.blueGrey))))
+    else
+      ...coachAssignments.map((assignment) => Card(child: CheckboxListTile(
+        value: assignment.done,
+        onChanged: (value) => _toggleCoachAssignment(assignment, value ?? false),
+        title: Text(assignment.title, style: TextStyle(color: navy, fontWeight: FontWeight.w800, decoration: assignment.done ? TextDecoration.lineThrough : null)),
+        subtitle: Text('${assignment.subject} · ${assignment.minutes} dk · Son tarih: ${assignment.dueDate} · ${assignment.assignedBy}'),
+        controlAffinity: ListTileControlAffinity.leading,
+      ))),
     const SizedBox(height: 14),
     _sectionTitle('Koç geri bildirimleri'),
     const Text('Koç görüşmesinden sonra alınan notları ve kararlaştırılan adımları kaydet.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
