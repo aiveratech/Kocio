@@ -1043,43 +1043,6 @@ class _StudentHomeState extends State<StudentHome> {
   ]);
 
 
-  Future<void> _addCoachAssignment() async {
-    final title = TextEditingController();
-    final subject = TextEditingController(text: 'Genel');
-    final minutes = TextEditingController(text: '30');
-    final dueDate = TextEditingController(text: DateTime.now().add(const Duration(days: 1)).toIso8601String().substring(0, 10));
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Koç görevi oluştur'),
-        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: title, decoration: const InputDecoration(labelText: 'Görev / ödev')),
-          TextField(controller: subject, decoration: const InputDecoration(labelText: 'Ders')),
-          TextField(controller: minutes, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Tahmini süre (dakika)')),
-          TextField(controller: dueDate, decoration: const InputDecoration(labelText: 'Son tarih (YYYY-AA-GG)')),
-        ])),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Görevi ata')),
-        ],
-      ),
-    );
-    if (saved == true && mounted) {
-      final duration = int.tryParse(minutes.text.trim());
-      final date = DateTime.tryParse(dueDate.text.trim());
-      if (title.text.trim().isEmpty || duration == null || duration < 1 || duration > 600 || date == null) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Görev, 1–600 dakika arası süre ve geçerli tarih gir.')));
-      } else {
-        setState(() => coachAssignments.insert(0, CoachAssignment(
-          title.text.trim(), subject.text.trim().isEmpty ? 'Genel' : subject.text.trim(),
-          duration, dueDate.text.trim(), 'Koç',
-        )));
-        _save();
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Koç görevi öğrenci listesine eklendi.')));
-      }
-    }
-    title.dispose(); subject.dispose(); minutes.dispose(); dueDate.dispose();
-  }
 
   void _toggleCoachAssignment(CoachAssignment assignment, bool done) {
     setState(() => assignment.done = done);
