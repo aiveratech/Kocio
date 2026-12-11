@@ -1419,6 +1419,87 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+  Map<String, dynamic> _buildLocalBackup() => {
+    'format': 'kocio-local-backup',
+    'version': 1,
+    'exportedAt': DateTime.now().toUtc().toIso8601String(),
+    'student': student, 'studentId': studentId, 'institutionName': institutionName,
+    'coachName': coachName, 'examGoal': examGoal, 'targetNote': targetNote,
+    'tasks': tasks.map((e) => e.toJson()).toList(),
+    'notes': notes, 'coachingHistory': coachingHistory, 'coachAgenda': coachAgenda,
+    'coachFeedbacks': coachFeedbacks.map((e) => e.toJson()).toList(),
+    'coachAssignments': coachAssignments.map((e) => e.toJson()).toList(),
+    'exams': exams.map((e) => e.toJson()).toList(),
+    'topics': topics.map((e) => e.toJson()).toList(),
+    'weeklyGoalHours': weeklyGoalHours,
+    'focusSessions': focusSessions.map((e) => e.toJson()).toList(),
+    'weekPlan': weekPlan.map((e) => e.toJson()).toList(),
+  };
+
+  Future<void> _copyLocalBackup() async {
+    await Clipboard.setData(ClipboardData(text: const JsonEncoder.withIndent('  ').convert(_buildLocalBackup())));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('KOCIO yedeği panoya kopyalandı. Güvenli bir yerde sakla.')));
+  }
+
+  Future<void> _restoreLocalBackup() async {
+    final clipboard = await Clipboard.getData('text/plain');
+    final raw = clipboard?.text;
+    if (raw == null || raw.trim().isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Panoda yedek verisi bulunamadı.')));
+      return;
+    }
+    Map<String, dynamic> backup;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) throw const FormatException('Yedek biçimi geçersiz.');
+      backup = Map<String, dynamic>.from(decoded);
+      if (backup['format'] != 'kocio-local-backup' || backup['version'] != 1) throw const FormatException('Bu KOCIO yedeği desteklenmiyor.');
+      for (final key in ['tasks','notes','coachingHistory','coachAgenda','coachFeedbacks','coachAssignments','exams','topics','focusSessions','weekPlan']) {
+        if (backup[key] != null && backup[key] is! List) throw FormatException('Yedekte $key alanı hatalı.');
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Yedek okunamadı: $e')));
+      return;
+    }
+    if (!mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Yedek geri yüklensin mi?'),
+        content: const Text('Mevcut cihaz verilerinin yerini panodaki KOCIO yedeği alacak. Önce mevcut verilerini yedeklemen önerilir.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Geri yükle')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      setState(() {
+        student = backup['student'] as String? ?? 'Öğrenci';
+        studentId = backup['studentId'] as String? ?? studentId;
+        institutionName = backup['institutionName'] as String? ?? '';
+        coachName = backup['coachName'] as String? ?? '';
+        examGoal = backup['examGoal'] as String? ?? 'Genel';
+        targetNote = backup['targetNote'] as String? ?? 'Hedefini belirle';
+        tasks = ((backup['tasks'] as List?) ?? []).map((e) => StudyTask.fromJson(Map<String, dynamic>.from(e))).toList();
+        notes = List<String>.from((backup['notes'] as List?) ?? []);
+        coachingHistory = List<String>.from((backup['coachingHistory'] as List?) ?? []);
+        coachAgenda = List<String>.from((backup['coachAgenda'] as List?) ?? []);
+        coachFeedbacks = ((backup['coachFeedbacks'] as List?) ?? []).map((e) => CoachFeedback.fromJson(Map<String, dynamic>.from(e))).toList();
+        coachAssignments = ((backup['coachAssignments'] as List?) ?? []).map((e) => CoachAssignment.fromJson(Map<String, dynamic>.from(e))).toList();
+        exams = ((backup['exams'] as List?) ?? []).map((e) => ExamRecord.fromJson(Map<String, dynamic>.from(e))).toList();
+        topics = ((backup['topics'] as List?) ?? []).map((e) => TopicProgress.fromJson(Map<String, dynamic>.from(e))).toList();
+        weeklyGoalHours = ((backup['weeklyGoalHours'] as num?)?.toInt() ?? 24).clamp(1, 100).toInt();
+        focusSessions = ((backup['focusSessions'] as List?) ?? []).map((e) => FocusSession.fromJson(Map<String, dynamic>.from(e))).toList();
+        weekPlan = ((backup['weekPlan'] as List?) ?? []).map((e) => WeekPlanEntry.fromJson(Map<String, dynamic>.from(e))).toList();
+      });
+      await _save();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('KOCIO yedeği geri yüklendi.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Yedek geri yüklenemedi: $e')));
+    }
+  }
   Future<void> _editProfile() async {
     final name = TextEditingController(text: student);
     final institution = TextEditingController(text: institutionName);
