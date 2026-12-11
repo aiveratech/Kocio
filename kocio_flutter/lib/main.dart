@@ -414,7 +414,7 @@ class _StudentHomeState extends State<StudentHome> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [_dashboard(), _plan(), _analysis(), _notes(), _topics(), _focus(), _weeklyPlanner()];
+    final pages = [_dashboard(), _plan(), _analysis(), _notes(), _topics(), _focus(), _weeklyPlanner(), _coachPreview()];
     return Scaffold(
       appBar: AppBar(
         title: Row(children: [
@@ -472,6 +472,14 @@ class _StudentHomeState extends State<StudentHome> {
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.pop(sheetContext, 5),
             ),
+            ListTile(
+              minVerticalPadding: 14,
+              leading: const CircleAvatar(backgroundColor: Color(0xFFE8F0FF), child: Icon(Icons.supervisor_account_outlined, color: blue)),
+              title: const Text('Koç paneli ön izlemesi'),
+              subtitle: const Text('Koç ekranı ve öğrenci kartı taslağı'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.pop(sheetContext, 7),
+            ),
           ]),
         ),
       ),
@@ -479,6 +487,41 @@ class _StudentHomeState extends State<StudentHome> {
     if (choice != null && mounted) setState(() => tab = choice);
   }
 
+  Widget _coachPreview() => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(gradient: const LinearGradient(colors: [navy, blue]), borderRadius: BorderRadius.circular(24)), child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.supervisor_account, color: Colors.white, size: 32),
+        SizedBox(height: 12),
+        Text('KOCIO KOÇ PANELİ', style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
+        SizedBox(height: 5),
+        Text('Öğrenci takibi ve akademik yönlendirme çalışma alanı', style: TextStyle(color: Colors.white70)),
+      ])),
+      const SizedBox(height: 12),
+      const Card(child: ListTile(leading: Icon(Icons.info_outline, color: blue), title: Text('Ön izleme sürümü'), subtitle: Text('Bu ekran henüz koç hesabına bağlı değildir. Ortak öğrenci listesi ve çevrim içi görev atama backend tamamlandığında etkinleşecektir.'))),
+      _sectionTitle('Öğrenci kartı taslağı'),
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(student, style: const TextStyle(fontWeight: FontWeight.w900, color: navy, fontSize: 18)),
+        Text(examGoal, style: const TextStyle(color: Colors.blueGrey)),
+        const Divider(height: 24),
+        _profileLine(Icons.badge_outlined, 'Yerel kayıt kodu', studentId),
+        _profileLine(Icons.account_balance_outlined, 'Kurum', institutionName.isEmpty ? 'Belirtilmedi' : institutionName),
+        _profileLine(Icons.person_pin_outlined, 'Sorumlu koç', coachName.isEmpty ? 'Atanmadı' : coachName),
+        _profileLine(Icons.flag_outlined, 'Hedef', targetNote),
+        const Divider(height: 24),
+        Text('Günlük görev: ' + completed.toString() + '/' + tasks.length.toString(), style: const TextStyle(color: navy, fontWeight: FontWeight.w700)),
+        Text('Konu ilerlemesi: %' + averageTopicProgress.round().toString()),
+        Text('Son deneme ortalaması: ' + averageRecentNet.toStringAsFixed(2) + ' net'),
+      ]))),
+      Card(child: ListTile(leading: const Icon(Icons.assignment_outlined, color: blue), title: const Text('Görev yönetimi'), subtitle: Text(coachAssignments.length.toString() + ' yerel görev kaydı · Ortak koç ataması henüz etkin değil'))),
+      Card(child: ListTile(leading: const Icon(Icons.analytics_outlined, color: blue), title: const Text('Koçun göreceği gelişim özeti'), subtitle: Text('Bekleyen günlük görev: ' + pendingTasks.toString() + ' · Haftalık program: ' + weekPlan.length.toString() + ' kayıt'))),
+    ],
+  );
+
+  Widget _profileLine(IconData icon, String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Row(children: [Icon(icon, size: 18, color: blue), const SizedBox(width: 9), SizedBox(width: 112, child: Text(label, style: const TextStyle(color: Colors.blueGrey, fontSize: 12))), Expanded(child: Text(value, style: const TextStyle(color: navy, fontWeight: FontWeight.w700)))]),
+  );
   Widget _dashboard() => ListView(padding: const EdgeInsets.all(16), children: [
     Container(padding: const EdgeInsets.all(22), decoration: BoxDecoration(gradient: const LinearGradient(colors: [navy, Color(0xFF1677FF)], begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.circular(28), boxShadow: [BoxShadow(color: blue.withValues(alpha: .18), blurRadius: 24, offset: const Offset(0, 10))]), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Text('Merhaba,', style: TextStyle(color: Colors.white70)),
