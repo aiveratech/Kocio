@@ -811,6 +811,51 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+  Future<void> _createSuggestedCoachPlan(Map<String, dynamic> studentRow) async {
+    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) return;
+    try {
+      final client = Supabase.instance.client;
+      final rows = await client.from('topic_progress').select('subject,topic,percent,completed').eq('student_user_id', studentRow['id'] as String).eq('completed', false).order('percent', ascending: true).limit(3);
+      final weakTopics = List<Map<String, dynamic>>.from(rows);
+      if (!mounted) return;
+      if (weakTopics.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Plan oluşturmak için öğrencinin eşitlenmiş, tamamlanmamış konu ilerlemesi bulunamadı.')));
+        return;
+      }
+      final studentName = studentRow['display_name'] as String? ?? 'Öğrenci';
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text('$studentName için çalışma planı'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('En düşük ilerlemeli üç konu için 3 koç görevi oluşturulacak:'),
+            const SizedBox(height: 10),
+            ...weakTopics.map((row) => Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text('• ${row['subject']} — ${row['topic']} (%${row['percent']})'))),
+            const SizedBox(height: 8),
+            const Text('Her görev 40 dakika olarak atanır. Öğrenci görevleri kendi ekranından görebilir.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+          ]),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')), FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Planı oluştur'))],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      final coachId = client.auth.currentUser!.id;
+      final payload = weakTopics.map((row) => {
+        'student_user_id': studentRow['id'],
+        'title': '${row['topic']} tekrar ve soru çözümü',
+        'subject': row['subject'] ?? 'Genel',
+        'minutes': 40,
+        'status': 'pending',
+        'source': 'coach',
+        'created_by_user_id': coachId,
+      }).toList();
+      await client.from('study_tasks').insert(payload);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${payload.length} görev $studentName için oluşturuldu.')));
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Plan oluşturulamadı: ${e.message}')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Plan oluşturulamadı. Bağlantıyı kontrol et.')));
+    }
+  }
   Future<void> _assignCloudTask(Map<String, dynamic> studentRow) async {
     if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) return;
     final title = TextEditingController();
@@ -927,7 +972,7 @@ class _StudentHomeState extends State<StudentHome> {
             leading: const CircleAvatar(child: Icon(Icons.school_outlined)),
             title: Text((item['display_name'] as String?)?.isNotEmpty == true ? item['display_name'] as String : 'İsimsiz öğrenci'),
             subtitle: Text('${item['exam_goal'] ?? 'Sınav hedefi yok'} • ${item['target_note'] ?? 'Hedef belirtilmedi'}'),
-            trailing: Wrap(children: [IconButton(tooltip: 'Geri bildirim gönder', icon: const Icon(Icons.rate_review_outlined, color: blue), onPressed: () => _sendCloudFeedback(item)), IconButton(tooltip: 'Görev ata', icon: const Icon(Icons.add_task, color: blue), onPressed: () => _assignCloudTask(item))]),
+            trailing: Wrap(children: [IconButton(tooltip: 'Çalışma planı oluştur', icon: const Icon(Icons.auto_awesome, color: blue), onPressed: () => _createSuggestedCoachPlan(item)), IconButton(tooltip: 'Geri bildirim gönder', icon: const Icon(Icons.rate_review_outlined, color: blue), onPressed: () => _sendCloudFeedback(item)), IconButton(tooltip: 'Görev ata', icon: const Icon(Icons.add_task, color: blue), onPressed: () => _assignCloudTask(item))]),
           )),
         ],
       ]))),
