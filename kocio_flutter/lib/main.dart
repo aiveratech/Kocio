@@ -856,6 +856,77 @@ class _StudentHomeState extends State<StudentHome> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Plan oluşturulamadı. Bağlantıyı kontrol et.')));
     }
   }
+  Future<void> _showWeeklyStudentReport(Map<String, dynamic> studentRow) async {
+    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Haftalık rapor için koç hesabıyla giriş yapmalısın.')));
+      return;
+    }
+    final since = DateTime.now().subtract(const Duration(days: 7)).toUtc().toIso8601String();
+    try {
+      final client = Supabase.instance.client;
+      final studentId = studentRow['id'] as String;
+      final results = await Future.wait([
+        client.from('exam_records').select('name,taken_at,correct,wrong,empty').eq('student_user_id', studentId).gte('taken_at', since).order('taken_at', ascending: false),
+        client.from('topic_progress').select('subject,topic,percent,completed').eq('student_user_id', studentId).order('percent', ascending: true).limit(5),
+        client.from('study_tasks').select('title,subject,minutes,status,created_at').eq('student_user_id', studentId).eq('source', 'coach').gte('created_at', since).order('created_at', ascending: false),
+      ]);
+      if (!mounted) return;
+      final examRows = List<Map<String, dynamic>>.from(results[0] as List);
+      final topicRows = List<Map<String, dynamic>>.from(results[1] as List);
+      final taskRows = List<Map<String, dynamic>>.from(results[2] as List);
+      final doneTasks = taskRows.where((row) => row['status'] == 'completed').length;
+      final totalMinutes = taskRows.fold<int>(0, (sum, row) => sum + ((row['minutes'] as num?)?.toInt() ?? 0));
+      final doneMinutes = taskRows.where((row) => row['status'] == 'completed').fold<int>(0, (sum, row) => sum + ((row['minutes'] as num?)?.toInt() ?? 0));
+      final examNets = examRows.map((row) => ((row['correct'] as num?)?.toDouble() ?? 0) - ((row['wrong'] as num?)?.toDouble() ?? 0) / 4).toList();
+      final averageNet = examNets.isEmpty ? 0.0 : examNets.reduce((a, b) => a + b) / examNets.length;
+      final name = studentRow['display_name'] as String? ?? 'Öğrenci';
+      final report = [
+        'KOCIO | 7 GÜNLÜK ÖĞRENCİ GELİŞİM RAPORU',
+        'Öğrenci: $name',
+        'Rapor tarihi: \${DateTime.now().toLocal().toString().substring(0, 10)}',
+        '',
+        'DENEME PERFORMANSI',
+        'Son 7 gündeki deneme sayısı: \${examRows.length}',
+        'Denemelerin ortalama neti: \${averageNet.toStringAsFixed(2)}',
+        if (examRows.isNotEmpty) ...examRows.map((row) {
+          final net = ((row['correct'] as num?)?.toDouble() ?? 0) - ((row['wrong'] as num?)?.toDouble() ?? 0) / 4;
+          return '- \${row['name'] ?? 'Deneme'} · \${net.toStringAsFixed(2)} net · \${row['taken_at'] ?? ''}';
+        }),
+        '',
+        'KONU DURUMU · EN DÜŞÜK 5 İLERLEME',
+        if (topicRows.isEmpty) 'Konu ilerlemesi kaydı bulunmuyor.'
+        else ...topicRows.map((row) => '- \${row['subject'] ?? 'Ders'} / \${row['topic'] ?? 'Konu'}: %\${row['percent'] ?? 0}\${row['completed'] == true ? ' · Tamamlandı' : ''}'),
+        '',
+        'SON 7 GÜNDE ATANAN KOÇ GÖREVLERİ',
+        'Tamamlanan: $doneTasks / \${taskRows.length}',
+        'Tamamlanan süre: $doneMinutes / $totalMinutes dakika',
+        if (taskRows.isEmpty) 'Bu hafta koç görevi kaydı bulunmuyor.'
+        else ...taskRows.map((row) => '- [\${row['status'] == 'completed' ? 'TAMAMLANDI' : 'BEKLİYOR'}] \${row['title'] ?? 'Görev'} · \${row['subject'] ?? 'Genel'} · \${row['minutes'] ?? 0} dk'),
+        '',
+        'Not: Rapor, Supabase üzerinde bulunan ve erişim izni olan öğrenci kayıtlarından oluşturulmuştur. Konu listesi en düşük ilerlemeli 5 kaydı gösterir.',
+      ].join('\n');
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text('Haftalık rapor · $name'),
+          content: SizedBox(width: double.maxFinite, child: SingleChildScrollView(child: SelectableText(report))),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Kapat')),
+            FilledButton.icon(onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: report));
+              if (dialogContext.mounted) Navigator.pop(dialogContext);
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Haftalık rapor kopyalandı.')));
+            }, icon: const Icon(Icons.copy), label: const Text('Raporu kopyala')),
+          ],
+        ),
+      );
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Haftalık rapor alınamadı: \${e.message}')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Haftalık rapor oluşturulamadı. Bağlantıyı kontrol et.')));
+    }
+  }
+
   Future<void> _assignCloudTask(Map<String, dynamic> studentRow) async {
     if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) return;
     final title = TextEditingController();
@@ -972,7 +1043,7 @@ class _StudentHomeState extends State<StudentHome> {
             leading: const CircleAvatar(child: Icon(Icons.school_outlined)),
             title: Text((item['display_name'] as String?)?.isNotEmpty == true ? item['display_name'] as String : 'İsimsiz öğrenci'),
             subtitle: Text('${item['exam_goal'] ?? 'Sınav hedefi yok'} • ${item['target_note'] ?? 'Hedef belirtilmedi'}'),
-            trailing: Wrap(children: [IconButton(tooltip: 'Çalışma planı oluştur', icon: const Icon(Icons.auto_awesome, color: blue), onPressed: () => _createSuggestedCoachPlan(item)), IconButton(tooltip: 'Geri bildirim gönder', icon: const Icon(Icons.rate_review_outlined, color: blue), onPressed: () => _sendCloudFeedback(item)), IconButton(tooltip: 'Görev ata', icon: const Icon(Icons.add_task, color: blue), onPressed: () => _assignCloudTask(item))]),
+            trailing: Wrap(children: [IconButton(tooltip: 'Haftalık rapor', icon: const Icon(Icons.summarize_outlined, color: blue), onPressed: () => _showWeeklyStudentReport(item)), IconButton(tooltip: 'Çalışma planı oluştur', icon: const Icon(Icons.auto_awesome, color: blue), onPressed: () => _createSuggestedCoachPlan(item)), IconButton(tooltip: 'Geri bildirim gönder', icon: const Icon(Icons.rate_review_outlined, color: blue), onPressed: () => _sendCloudFeedback(item)), IconButton(tooltip: 'Görev ata', icon: const Icon(Icons.add_task, color: blue), onPressed: () => _assignCloudTask(item))]),
           )),
         ],
       ]))),
