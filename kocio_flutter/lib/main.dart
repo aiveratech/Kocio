@@ -1059,6 +1059,12 @@ class _StudentHomeState extends State<StudentHome> {
   String _buildProgressReport() {
     final completedWeek = weekPlan.where((e) => e.done).length;
     final latestExams = exams.take(3).toList();
+    final followUps = coachFeedbacks.where((e) => e.nextAction.trim().isNotEmpty).toList();
+    final completedFollowUps = followUps.where((e) => e.actionDone).length;
+    final pendingFollowUps = followUps.length - completedFollowUps;
+    final followUpLines = followUps.isEmpty
+        ? 'Koç tarafından takip adımı belirlenmedi.'
+        : followUps.take(10).map((e) => '- [${e.actionDone ? 'TAMAMLANDI' : 'BEKLİYOR'}] ${e.nextAction} · ${e.coach}').join('\\n');
     final topicLines = topics.take(8).map((t) => '- ${t.subject}: ${t.topic} (%${t.percent}${t.completed ? ', tamamlandı' : ''})').join('\\n');
     final examLines = latestExams.isEmpty
         ? 'Henüz deneme kaydı yok.'
@@ -1092,6 +1098,10 @@ class _StudentHomeState extends State<StudentHome> {
       'KOÇ GERİ BİLDİRİMLERİ',
       coachFeedbacks.isEmpty ? 'Henüz koç geri bildirimi girilmedi.' : coachFeedbacks.take(5).map((e) => '- ${e.date} · ${e.coach}: ${e.feedback} ${e.nextAction.isEmpty ? '' : '| Sonraki adım: ${e.nextAction}'}').join('\\n'),
       '',
+      'KOÇ TARAFINDAN VERİLEN TAKİP ADIMLARI',
+      'Tamamlanan: $completedFollowUps · Bekleyen: $pendingFollowUps',
+      followUpLines,
+      '',
       'SON KOÇ MÜDAHALELERİ',
       coachingHistory.isEmpty ? 'Henüz koç müdahalesi kaydedilmedi.' : coachingHistory.take(5).join('\\n'),
       '',
@@ -1119,6 +1129,8 @@ class _StudentHomeState extends State<StudentHome> {
       Text('Konu ortalaması: %${averageTopicProgress.round()}'),
       Text('Son denemelerin ortalama neti: ${averageRecentNet.toStringAsFixed(2)}'),
       Text('Haftalık odak: ${(weeklyFocusMinutes / 60).toStringAsFixed(1)} saat'),
+      Text('Koç takip adımları: ${coachFeedbacks.where((e) => e.nextAction.trim().isNotEmpty && e.actionDone).length} / ${coachFeedbacks.where((e) => e.nextAction.trim().isNotEmpty).length} tamamlandı'),
+      Text('Bekleyen koç adımı: ${coachFeedbacks.where((e) => e.nextAction.trim().isNotEmpty && !e.actionDone).length}'),
       const SizedBox(height: 8),
       Text(coachingIntervention, style: const TextStyle(color: navy)),
       const SizedBox(height: 12),
