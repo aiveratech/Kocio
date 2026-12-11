@@ -885,6 +885,51 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+  Future<void> _syncExamsToCloud() async {
+    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önce Supabase hesabına giriş yapmalısın.')));
+      return;
+    }
+    if (exams.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Eşitlenecek deneme sonucu bulunmuyor.')));
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Deneme sonuçlarını eşitle'),
+        content: Text('${exams.length} deneme sonucu KOCIO hesabına aktarılacak. Her deneme için yeni bulut kaydı oluşturulur. Devam edilsin mi?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Eşitle')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final userId = Supabase.instance.client.auth.currentUser!.id;
+    try {
+      await Supabase.instance.client.from('exam_records').insert(
+        exams.map((exam) {
+          final parsedDate = DateTime.tryParse(exam.date);
+          return {
+            'student_user_id': userId,
+            'name': exam.name,
+            'taken_at': (parsedDate ?? DateTime.now()).toUtc().toIso8601String(),
+            'correct': exam.correct,
+            'wrong': exam.wrong,
+            'empty': exam.empty,
+            'subject_results': exam.subjectResults.map((result) => result.toJson()).toList(),
+          };
+        }).toList(),
+      );
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${exams.length} deneme sonucu buluta aktarıldı.')));
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Deneme eşitleme başarısız: ${e.message}')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Deneme sonuçları eşitlenemedi. Daha sonra tekrar dene.')));
+    }
+  }
+
   Future<void> _syncTopicsToCloud() async {
     if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önce Supabase hesabına giriş yapmalısın.')));
@@ -961,7 +1006,7 @@ class _StudentHomeState extends State<StudentHome> {
         TextField(controller: exam, decoration: const InputDecoration(labelText: 'Hedef sınav (KPSS, YKS, LGS...)')),
         TextField(controller: target, decoration: const InputDecoration(labelText: 'Hedefin / hedef puanın')),
       ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')), TextButton(onPressed: _syncTopicsToCloud, child: const Text('Buluta eşitle')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Kaydet'))],
+      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')), TextButton(onPressed: _syncTopicsToCloud, child: const Text('Konuları eşitle')), TextButton(onPressed: _syncExamsToCloud, child: const Text('Denemeleri eşitle')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Kaydet'))],
     ));
     if (ok == true && mounted) {
       setState(() {
