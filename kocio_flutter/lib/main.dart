@@ -141,7 +141,8 @@ class _StudentHomeState extends State<StudentHome> {
   List<String> notes = ['Bugün hedefim 3 saat verimli çalışmak.'];
   List<String> coachingHistory = [];
   List<String> coachAgenda = [ ];
-  List<CoachFeedback> coachFeedbacks = [];\n  List<CoachAssignment> coachAssignments = [];
+  List<CoachFeedback> coachFeedbacks = [];
+  List<CoachAssignment> coachAssignments = [];
   List<ExamRecord> exams = [];
   List<TopicProgress> topics = [
     TopicProgress('Türkçe', 'Paragrafta anlam', 70),
