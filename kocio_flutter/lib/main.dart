@@ -556,8 +556,24 @@ class _StudentHomeState extends State<StudentHome> {
   );
 
   Widget _profileLine(IconData icon, String label, String value) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 5),
-    child: Row(children: [Icon(icon, size: 18, color: blue), const SizedBox(width: 9), SizedBox(width: 112, child: Text(label, style: const TextStyle(color: Colors.blueGrey, fontSize: 12))), Expanded(child: Text(value, style: const TextStyle(color: navy, fontWeight: FontWeight.w700)))]),
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Row(children: [
+      Icon(icon, size: 18, color: blue),
+      const SizedBox(width: 9),
+      SizedBox(width: 104, child: Text(label, style: const TextStyle(color: Colors.blueGrey, fontSize: 12))),
+      Expanded(child: Text(
+        value,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        softWrap: false,
+        style: TextStyle(
+          color: navy,
+          fontWeight: FontWeight.w700,
+          fontSize: label == 'Yerel kayıt kodu' ? 12 : 14,
+          fontFeatures: label == 'Yerel kayıt kodu' ? const [FontFeature.tabularFigures()] : null,
+        ),
+      )),
+    ]),
   );
   Widget _dashboard() => ListView(padding: const EdgeInsets.all(16), children: [
     Container(padding: const EdgeInsets.all(22), decoration: BoxDecoration(gradient: const LinearGradient(colors: [navy, Color(0xFF1677FF)], begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.circular(28), boxShadow: [BoxShadow(color: blue.withValues(alpha: .18), blurRadius: 24, offset: const Offset(0, 10))]), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
