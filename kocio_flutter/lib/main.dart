@@ -885,6 +885,47 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+  Future<void> _syncTopicsToCloud() async {
+    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önce Supabase hesabına giriş yapmalısın.')));
+      return;
+    }
+    if (topics.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Eşitlenecek konu ilerlemesi bulunmuyor.')));
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Konu ilerlemesini eşitle'),
+        content: Text('${topics.length} konu kaydı KOCIO hesabına aktarılacak. Bu işlem mevcut bulut kayıtlarını aynı ders ve konu adına göre günceller. Devam edilsin mi?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Eşitle')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final userId = Supabase.instance.client.auth.currentUser!.id;
+    try {
+      await Supabase.instance.client.from('topic_progress').upsert(
+        topics.map((topic) => {
+          'student_user_id': userId,
+          'subject': topic.subject,
+          'topic': topic.topic,
+          'percent': topic.percent,
+          'completed': topic.completed,
+        }).toList(),
+        onConflict: 'student_user_id,subject,topic',
+      );
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${topics.length} konu kaydı bulutla eşitlendi.')));
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Konu eşitleme başarısız: ${e.message}')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Konu kayıtları eşitlenemedi. Daha sonra tekrar dene.')));
+    }
+  }
+
   Future<void> _editProfile() async {
     final name = TextEditingController(text: student);
     final institution = TextEditingController(text: institutionName);
@@ -920,7 +961,7 @@ class _StudentHomeState extends State<StudentHome> {
         TextField(controller: exam, decoration: const InputDecoration(labelText: 'Hedef sınav (KPSS, YKS, LGS...)')),
         TextField(controller: target, decoration: const InputDecoration(labelText: 'Hedefin / hedef puanın')),
       ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Kaydet'))],
+      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')), TextButton(onPressed: _syncTopicsToCloud, child: const Text('Buluta eşitle')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Kaydet'))],
     ));
     if (ok == true && mounted) {
       setState(() {
