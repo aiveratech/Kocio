@@ -25,18 +25,27 @@ jobs:
           cp kocio_flutter/lib/main.dart build_app/lib/main.dart
           mkdir -p build_app/test
           cp kocio_flutter/test/*.dart build_app/test/
-      - name: Configure Android network permission
+      - name: Configure Android network and auth deep links
         working-directory: build_app
         run: |
           python3 - <<'PY'
           from pathlib import Path
           path = Path('android/app/src/main/AndroidManifest.xml')
           manifest = path.read_text()
-          permission = '    <uses-permission android:name="android.permission.INTERNET" />\n'
+          permission = '    <uses-permission android:name="android.permission.INTERNET" />\\n'
           if 'android.permission.INTERNET' not in manifest:
-              manifest = manifest.replace('<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n', '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n' + permission)
-              path.write_text(manifest)
-          print(path.read_text())
+              manifest = manifest.replace('<manifest xmlns:android="http://schemas.android.com/apk/res/android">\\n', '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\\n' + permission)
+          deep_link = '''            <intent-filter>
+                          <action android:name="android.intent.action.VIEW" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <category android:name="android.intent.category.BROWSABLE" />
+                          <data android:scheme="com.kocio.app" android:host="login-callback" />
+                      </intent-filter>
+          '''
+          if 'android:scheme="com.kocio.app"' not in manifest:
+              manifest = manifest.replace('            <intent-filter>\\n                <action android:name="android.intent.action.MAIN"/>', deep_link + '            <intent-filter>\\n                <action android:name="android.intent.action.MAIN"/>')
+          path.write_text(manifest)
+          print(manifest)
           PY
       - name: Install packages
         working-directory: build_app
