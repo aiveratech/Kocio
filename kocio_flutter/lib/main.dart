@@ -640,6 +640,74 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+  Future<void> _sendCloudFeedback(Map<String, dynamic> studentRow) async {
+    final feedback = TextEditingController();
+    final nextAction = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Geri bildirim: ${studentRow['display_name'] ?? 'Öğrenci'}'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: feedback, maxLines: 3, decoration: const InputDecoration(labelText: 'Koç değerlendirmesi')),
+          TextField(controller: nextAction, maxLines: 2, decoration: const InputDecoration(labelText: 'Sonraki adım / öneri')),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')), FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Gönder'))],
+      ),
+    );
+    if (confirmed != true || !mounted) { feedback.dispose(); nextAction.dispose(); return; }
+    if (feedback.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Geri bildirim metni boş olamaz.')));
+      feedback.dispose(); nextAction.dispose(); return;
+    }
+    try {
+      await Supabase.instance.client.from('coach_feedback').insert({
+        'student_user_id': studentRow['id'],
+        'coach_user_id': Supabase.instance.client.auth.currentUser!.id,
+        'feedback': feedback.text.trim(),
+        'next_action': nextAction.text.trim(),
+      });
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Geri bildirim öğrenciye gönderildi.')));
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Geri bildirim gönderilemedi: ${e.message}')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Geri bildirim gönderilemedi.')));
+    }
+    feedback.dispose(); nextAction.dispose();
+  }
+
+  Future<void> _loadCloudFeedbackForMe() async {
+    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önce KOCIO hesabına giriş yapmalısın.')));
+      return;
+    }
+    try {
+      final rows = await Supabase.instance.client.from('coach_feedback').select('feedback,next_action,created_at').eq('student_user_id', Supabase.instance.client.auth.currentUser!.id).order('created_at', ascending: false);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Koç geri bildirimlerim'),
+          content: SizedBox(width: double.maxFinite, child: (rows as List).isEmpty
+            ? const Text('Henüz koçundan geri bildirim gelmedi.')
+            : ListView(shrinkWrap: true, children: (rows as List).map((row) => Card(
+                child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(row['feedback'] as String, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  if ((row['next_action'] as String?)?.isNotEmpty == true) ...[const SizedBox(height: 8), Text('Sonraki adım: ${row['next_action']}', style: const TextStyle(color: blue))],
+                  const SizedBox(height: 6),
+                  Text((row['created_at'] as String?)?.substring(0, 10) ?? '', style: const TextStyle(fontSize: 11, color: Colors.blueGrey)),
+                ])),
+              )).toList()),
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Kapat'))],
+        ),
+      );
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Geri bildirimler alınamadı: ${e.message}')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Geri bildirimler alınamadı.')));
+    }
+  }
+
   Future<void> _assignCloudTask(Map<String, dynamic> studentRow) async {
     if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) return;
     final title = TextEditingController();
@@ -755,7 +823,7 @@ class _StudentHomeState extends State<StudentHome> {
             leading: const CircleAvatar(child: Icon(Icons.school_outlined)),
             title: Text((item['display_name'] as String?)?.isNotEmpty == true ? item['display_name'] as String : 'İsimsiz öğrenci'),
             subtitle: Text('${item['exam_goal'] ?? 'Sınav hedefi yok'} • ${item['target_note'] ?? 'Hedef belirtilmedi'}'),
-            trailing: IconButton(tooltip: 'Görev ata', icon: const Icon(Icons.add_task, color: blue), onPressed: () => _assignCloudTask(item)),
+            trailing: Wrap(mainAxisSize: MainAxisSize.min, children: [IconButton(tooltip: 'Geri bildirim gönder', icon: const Icon(Icons.rate_review_outlined, color: blue), onPressed: () => _sendCloudFeedback(item)), IconButton(tooltip: 'Görev ata', icon: const Icon(Icons.add_task, color: blue), onPressed: () => _assignCloudTask(item))]),
           )),
         ],
       ]))),
@@ -1148,7 +1216,7 @@ class _StudentHomeState extends State<StudentHome> {
         TextField(controller: exam, decoration: const InputDecoration(labelText: 'Hedef sınav (KPSS, YKS, LGS...)')),
         TextField(controller: target, decoration: const InputDecoration(labelText: 'Hedefin / hedef puanın')),
       ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')), TextButton(onPressed: _loadStudentCloudTasks, child: const Text('Koç görevlerim')), TextButton(onPressed: _syncTopicsToCloud, child: const Text('Konuları eşitle')), TextButton(onPressed: _syncExamsToCloud, child: const Text('Denemeleri eşitle')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Kaydet'))],
+      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')), TextButton(onPressed: _loadStudentCloudTasks, child: const Text('Koç görevlerim')), TextButton(onPressed: _loadCloudFeedbackForMe, child: const Text('Koç geri bildirimlerim')), TextButton(onPressed: _syncTopicsToCloud, child: const Text('Konuları eşitle')), TextButton(onPressed: _syncExamsToCloud, child: const Text('Denemeleri eşitle')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Kaydet'))],
     ));
     if (ok == true && mounted) {
       setState(() {
