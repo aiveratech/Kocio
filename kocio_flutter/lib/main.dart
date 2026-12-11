@@ -640,6 +640,109 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+  Future<void> _openCloudStudentDetail(Map<String, dynamic> studentRow) async {
+    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) return;
+    final studentId = studentRow['id'] as String?;
+    if (studentId == null) return;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => const AlertDialog(
+        content: Row(children: [CircularProgressIndicator(), SizedBox(width: 16), Expanded(child: Text('Öğrenci verileri yükleniyor...'))]),
+      ),
+    );
+    try {
+      final client = Supabase.instance.client;
+      final examRows = await client.from('exam_records').select('name,taken_at,correct,wrong,empty').eq('student_user_id', studentId).order('taken_at', ascending: false).limit(10);
+      final topicRows = await client.from('topic_progress').select('subject,topic,percent,completed').eq('student_user_id', studentId).order('percent', ascending: true).limit(30);
+      final taskRows = await client.from('study_tasks').select('title,subject,minutes,status,created_at').eq('student_user_id', studentId).eq('source', 'coach').order('created_at', ascending: false).limit(30);
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+      if (!mounted) return;
+      final exams = List<Map<String, dynamic>>.from(examRows);
+      final topics = List<Map<String, dynamic>>.from(topicRows);
+      final tasks = List<Map<String, dynamic>>.from(taskRows);
+      final completedTasks = tasks.where((row) => row['status'] == 'completed').length;
+      final avgTopic = topics.isEmpty ? 0.0 : topics.fold<double>(0, (sum, row) => sum + ((row['percent'] as num?)?.toDouble() ?? 0)) / topics.length;
+      final avgNet = exams.isEmpty ? 0.0 : exams.fold<double>(0, (sum, row) => sum + ((row['correct'] as num?)?.toDouble() ?? 0) - ((row['wrong'] as num?)?.toDouble() ?? 0) / 4) / exams.length;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text((studentRow['display_name'] as String?)?.isNotEmpty == true ? studentRow['display_name'] as String : 'Öğrenci detayları'),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Sınav hedefi: ${studentRow['exam_goal'] ?? 'Belirtilmedi'}', style: const TextStyle(color: Colors.blueGrey)),
+                const SizedBox(height: 12),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  _metricCard('Deneme', '${exams.length}', Icons.assignment_outlined),
+                  _metricCard('Ortalama net', avgNet.toStringAsFixed(1), Icons.trending_up),
+                  _metricCard('Konu ortalaması', '${avgTopic.toStringAsFixed(0)}%', Icons.menu_book_outlined),
+                  _metricCard('Görev', '$completedTasks/${tasks.length}', Icons.task_alt),
+                ]),
+                const Divider(height: 24),
+                const Text('Son denemeler', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                if (exams.isEmpty) const Text('Henüz deneme kaydı bulunmuyor.') else ...exams.map((row) {
+                  final net = ((row['correct'] as num?)?.toDouble() ?? 0) - ((row['wrong'] as num?)?.toDouble() ?? 0) / 4;
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(row['name'] as String? ?? 'Deneme'),
+                    subtitle: Text('${(row['taken_at'] as String?)?.substring(0, 10) ?? ''} • D: ${row['correct'] ?? 0} Y: ${row['wrong'] ?? 0} B: ${row['empty'] ?? 0}'),
+                    trailing: Text(net.toStringAsFixed(1), style: const TextStyle(fontWeight: FontWeight.w800, color: blue)),
+                  );
+                }),
+                const Divider(height: 24),
+                const Text('Geliştirilmesi gereken konular', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                if (topics.isEmpty) const Text('Henüz konu ilerlemesi bulunmuyor.') else ...topics.take(10).map((row) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [Expanded(child: Text('${row['subject'] ?? ''} • ${row['topic'] ?? ''}')), Text('${row['percent'] ?? 0}%')]),
+                    const SizedBox(height: 4),
+                    LinearProgressIndicator(value: (((row['percent'] as num?)?.toDouble() ?? 0) / 100).clamp(0.0, 1.0)),
+                  ]),
+                )),
+                const Divider(height: 24),
+                const Text('Koç görevleri', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                if (tasks.isEmpty) const Text('Henüz koç görevi atanmamış.') else ...tasks.map((row) => ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(row['status'] == 'completed' ? Icons.check_circle : Icons.pending_actions, color: row['status'] == 'completed' ? Colors.green : blue),
+                  title: Text(row['title'] as String? ?? 'Görev'),
+                  subtitle: Text('${row['subject'] ?? 'Genel'} • ${row['minutes'] ?? 0} dk'),
+                  trailing: Text(row['status'] == 'completed' ? 'Tamamlandı' : 'Bekliyor', style: const TextStyle(fontSize: 11)),
+                )),
+              ]),
+            ),
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Kapat'))],
+        ),
+      );
+    } on PostgrestException catch (e) {
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).maybePop();
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Öğrenci detayları alınamadı: ${e.message}')));
+      }
+    } catch (_) {
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).maybePop();
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Öğrenci detayları alınamadı.')));
+      }
+    }
+  }
+
+  Widget _metricCard(String label, String value, IconData icon) => Container(
+    width: 112,
+    padding: const EdgeInsets.all(10),
+    decoration: BoxDecoration(color: pale, borderRadius: BorderRadius.circular(14)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(icon, color: blue, size: 18),
+      const SizedBox(height: 6),
+      Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: navy)),
+      Text(label, style: const TextStyle(fontSize: 11, color: Colors.blueGrey)),
+    ]),
+  );
+
   Future<void> _sendCloudFeedback(Map<String, dynamic> studentRow) async {
     final feedback = TextEditingController();
     final nextAction = TextEditingController();
@@ -820,6 +923,7 @@ class _StudentHomeState extends State<StudentHome> {
           Text('${cloudCoachStudents.length} atanmış öğrenci', style: const TextStyle(fontWeight: FontWeight.w800)),
           ...cloudCoachStudents.map((item) => ListTile(
             contentPadding: EdgeInsets.zero,
+            onTap: () => _openCloudStudentDetail(item),
             leading: const CircleAvatar(child: Icon(Icons.school_outlined)),
             title: Text((item['display_name'] as String?)?.isNotEmpty == true ? item['display_name'] as String : 'İsimsiz öğrenci'),
             subtitle: Text('${item['exam_goal'] ?? 'Sınav hedefi yok'} • ${item['target_note'] ?? 'Hedef belirtilmedi'}'),
