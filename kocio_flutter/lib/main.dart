@@ -107,18 +107,48 @@ class CoachFeedback {
 }
 
 class CoachAssignment {
-  CoachAssignment(this.title, this.subject, this.minutes, this.dueDate, this.assignedBy, {this.done = false});
-  String title, subject, dueDate, assignedBy;
+  CoachAssignment(
+    this.title, this.subject, this.minutes, this.dueDate, this.assignedBy, {
+    this.done = false,
+    String? id,
+    String? assignedAt,
+    this.completedAt,
+  })  : id = id ?? DateTime.now().microsecondsSinceEpoch.toString(),
+        assignedAt = assignedAt ?? DateTime.now().toIso8601String();
+
+  final String id;
+  String title, subject, dueDate, assignedBy, assignedAt;
   int minutes;
   bool done;
+  String? completedAt;
+
   Map<String, dynamic> toJson() => {
-    'title': title, 'subject': subject, 'minutes': minutes,
-    'dueDate': dueDate, 'assignedBy': assignedBy, 'done': done,
+    'id': id,
+    'title': title,
+    'subject': subject,
+    'minutes': minutes,
+    'dueDate': dueDate,
+    'assignedBy': assignedBy,
+    'assignedAt': assignedAt,
+    'done': done,
+    'completedAt': completedAt,
   };
-  factory CoachAssignment.fromJson(Map<String, dynamic> json) => CoachAssignment(
-    json['title'] ?? '', json['subject'] ?? 'Genel', json['minutes'] ?? 30,
-    json['dueDate'] ?? '', json['assignedBy'] ?? 'Koç', done: json['done'] ?? false,
-  );
+
+  factory CoachAssignment.fromJson(Map<String, dynamic> json) {
+    final isDone = json['done'] == true;
+    return CoachAssignment(
+      json['title'] ?? '',
+      json['subject'] ?? 'Genel',
+      json['minutes'] ?? 30,
+      json['dueDate'] ?? '',
+      json['assignedBy'] ?? 'Koç',
+      done: isDone,
+      id: json['id']?.toString(),
+      assignedAt: json['assignedAt']?.toString(),
+      completedAt: json['completedAt']?.toString() ??
+          (isDone ? json['dueDate']?.toString() : null),
+    );
+  }
 }
 
 class StudentHome extends StatefulWidget {
@@ -1045,7 +1075,10 @@ class _StudentHomeState extends State<StudentHome> {
 
 
   void _toggleCoachAssignment(CoachAssignment assignment, bool done) {
-    setState(() => assignment.done = done);
+    setState(() {
+      assignment.done = done;
+      assignment.completedAt = done ? DateTime.now().toIso8601String() : null;
+    });
     _save();
   }
 
