@@ -872,12 +872,11 @@ class _StudentHomeState extends State<StudentHome> {
     final user = Supabase.instance.client.auth.currentUser;
     if (user == null) return;
     try {
-      await Supabase.instance.client.from('profiles').upsert({
-        'id': user.id,
+      await Supabase.instance.client.from('profiles').update({
         'display_name': student,
         'exam_goal': examGoal,
         'target_note': targetNote,
-      });
+      }).eq('id', user.id);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profilin KOCIO hesabına eşitlendi.')));
     } on PostgrestException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Profil eşitleme başarısız: ${e.message}')));
