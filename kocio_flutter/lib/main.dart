@@ -512,10 +512,47 @@ class _StudentHomeState extends State<StudentHome> {
         Text('Günlük görev: ' + completed.toString() + '/' + tasks.length.toString(), style: const TextStyle(color: navy, fontWeight: FontWeight.w700)),
         Text('Konu ilerlemesi: %' + averageTopicProgress.round().toString()),
         Text('Son deneme ortalaması: ' + averageRecentNet.toStringAsFixed(2) + ' net'),
+        const SizedBox(height: 14),
+        Row(children: [
+          Expanded(child: OutlinedButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: studentId));
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Yerel öğrenci kodu kopyalandı.')));
+            },
+            icon: const Icon(Icons.copy, size: 18),
+            label: const Text('Kodu kopyala'),
+          )),
+          const SizedBox(width: 8),
+          Expanded(child: FilledButton.icon(
+            onPressed: _copyProgressReport,
+            icon: const Icon(Icons.description_outlined, size: 18),
+            label: const Text('Raporu kopyala'),
+          )),
+        ]),
       ]))),
+      _sectionTitle('Koç takip akışı'),
+      Card(child: Column(children: [
+        _coachStep(Icons.person_search_outlined, '1', 'Öğrenciyi tanı', 'Hedef sınavı, kurum bilgisi ve öğrenci kodunu doğrula.'),
+        const Divider(height: 1, indent: 52),
+        _coachStep(Icons.analytics_outlined, '2', 'Gelişimi değerlendir', 'Deneme sonuçlarını, konu ilerlemesini ve görev devamlılığını incele.'),
+        const Divider(height: 1, indent: 52),
+        _coachStep(Icons.assignment_add, '3', 'Görev ve hedef belirle', 'Öğrenciye haftalık, ölçülebilir çalışma adımları ata.'),
+        const Divider(height: 1, indent: 52),
+        _coachStep(Icons.fact_check_outlined, '4', 'Takip görüşmesi yap', 'Tamamlanan işleri ve yeni ihtiyaçları sonraki görüşmede değerlendir.'),
+      ])),
       Card(child: ListTile(leading: const Icon(Icons.assignment_outlined, color: blue), title: const Text('Görev yönetimi'), subtitle: Text(coachAssignments.length.toString() + ' yerel görev kaydı · Ortak koç ataması henüz etkin değil'))),
       Card(child: ListTile(leading: const Icon(Icons.analytics_outlined, color: blue), title: const Text('Koçun göreceği gelişim özeti'), subtitle: Text('Bekleyen günlük görev: ' + pendingTasks.toString() + ' · Haftalık program: ' + weekPlan.length.toString() + ' kayıt'))),
     ],
+  );
+
+  Widget _coachStep(IconData icon, String number, String title, String detail) => ListTile(
+    leading: CircleAvatar(
+      backgroundColor: const Color(0xFFEAF2FF),
+      child: Text(number, style: const TextStyle(color: blue, fontWeight: FontWeight.w900)),
+    ),
+    title: Text(title, style: const TextStyle(color: navy, fontWeight: FontWeight.w800)),
+    subtitle: Text(detail),
+    trailing: Icon(icon, color: blue, size: 20),
   );
 
   Widget _profileLine(IconData icon, String label, String value) => Padding(
