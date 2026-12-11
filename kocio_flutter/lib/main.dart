@@ -314,6 +314,9 @@ class _StudentHomeState extends State<StudentHome> {
   List<FocusSession> focusSessions = [];
   List<WeekPlanEntry> weekPlan = [];
   String selectedDay = 'Pazartesi';
+  bool coachStudentsLoading = false;
+  String? coachStudentsError;
+  List<Map<String, dynamic>> cloudCoachStudents = [];
 
   @override
   void initState() { super.initState(); _load(); }
@@ -605,6 +608,38 @@ class _StudentHomeState extends State<StudentHome> {
     if (choice != null && mounted) setState(() => tab = choice);
   }
 
+  Future<void> _loadCoachStudents() async {
+    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) {
+      setState(() => coachStudentsError = 'Koç hesabıyla giriş yapmalısın.');
+      return;
+    }
+    setState(() { coachStudentsLoading = true; coachStudentsError = null; });
+    try {
+      final client = Supabase.instance.client;
+      final userId = client.auth.currentUser!.id;
+      final membership = await client.from('memberships').select('institution_id').eq('user_id', userId).eq('role', 'coach').eq('status', 'active');
+      final institutionIds = (membership as List).map((row) => row['institution_id'] as String).toSet().toList();
+      if (institutionIds.isEmpty) {
+        setState(() { cloudCoachStudents = []; coachStudentsError = 'Bu hesap için aktif koç kurum üyeliği bulunamadı.'; });
+        return;
+      }
+      final links = await client.from('coach_students').select('student_user_id,institution_id,assigned_at').eq('coach_user_id', userId).eq('status', 'active').inFilter('institution_id', institutionIds);
+      final studentIds = (links as List).map((row) => row['student_user_id'] as String).toSet().toList();
+      if (studentIds.isEmpty) {
+        setState(() { cloudCoachStudents = []; coachStudentsError = 'Henüz bu koça atanmış öğrenci bulunmuyor.'; });
+        return;
+      }
+      final profiles = await client.from('profiles').select('id,display_name,exam_goal,target_note').inFilter('id', studentIds);
+      if (mounted) setState(() { cloudCoachStudents = List<Map<String, dynamic>>.from(profiles); coachStudentsError = null; });
+    } on PostgrestException catch (e) {
+      if (mounted) setState(() => coachStudentsError = 'Öğrenci listesi alınamadı: ${e.message}');
+    } catch (_) {
+      if (mounted) setState(() => coachStudentsError = 'Öğrenci listesi alınamadı. Bağlantını kontrol et.');
+    } finally {
+      if (mounted) setState(() => coachStudentsLoading = false);
+    }
+  }
+
   Widget _coachPreview() => ListView(
     padding: const EdgeInsets.all(16),
     children: [
@@ -616,7 +651,24 @@ class _StudentHomeState extends State<StudentHome> {
         Text('Öğrenci takibi ve akademik yönlendirme çalışma alanı', style: TextStyle(color: Colors.white70)),
       ])),
       const SizedBox(height: 12),
-      const Card(child: ListTile(leading: Icon(Icons.info_outline, color: blue), title: Text('Ön izleme sürümü'), subtitle: Text('Bu ekran henüz koç hesabına bağlı değildir. Ortak öğrenci listesi ve çevrim içi görev atama backend tamamlandığında etkinleşecektir.'))),
+      Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Canlı koç bağlantısı', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
+        const SizedBox(height: 6),
+        const Text('Kurum yöneticisi tarafından hesabına atanmış öğrencileri güvenli biçimde getir.'),
+        const SizedBox(height: 10),
+        FilledButton.icon(onPressed: coachStudentsLoading ? null : _loadCoachStudents, icon: coachStudentsLoading ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.cloud_download_outlined), label: Text(coachStudentsLoading ? 'Yükleniyor...' : 'Öğrencilerimi getir')),
+        if (coachStudentsError != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(coachStudentsError!, style: const TextStyle(color: Colors.blueGrey))),
+        if (cloudCoachStudents.isNotEmpty) ...[
+          const Divider(height: 24),
+          Text('${cloudCoachStudents.length} atanmış öğrenci', style: const TextStyle(fontWeight: FontWeight.w800)),
+          ...cloudCoachStudents.map((item) => ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const CircleAvatar(child: Icon(Icons.school_outlined)),
+            title: Text((item['display_name'] as String?)?.isNotEmpty == true ? item['display_name'] as String : 'İsimsiz öğrenci'),
+            subtitle: Text('${item['exam_goal'] ?? 'Sınav hedefi yok'} • ${item['target_note'] ?? 'Hedef belirtilmedi'}'),
+          )),
+        ],
+      ]))),
       _sectionTitle('Öğrenci kartı taslağı'),
       Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(student, style: const TextStyle(fontWeight: FontWeight.w900, color: navy, fontSize: 18)),
