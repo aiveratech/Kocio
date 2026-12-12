@@ -12,16 +12,20 @@ void main() {
     await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
   });
 
-  testWidgets('KOCIO rol seçmeli giriş ekranını gösterir', (tester) async {
+  testWidgets('KOCIO rol seçimsiz giriş ekranını gösterir', (tester) async {
     await tester.pumpWidget(const KocioApp());
     await tester.pumpAndSettle();
 
     expect(find.text('AI EĞİTİM KOÇU'), findsOneWidget);
-    expect(find.text('Koç'), findsOneWidget);
-    expect(find.text('Admin'), findsOneWidget);
-    expect(find.text('Öğrenci'), findsOneWidget);
-    expect(find.text('Veli'), findsOneWidget);
+    expect(find.text('E-POSTA'), findsOneWidget);
+    expect(find.text('ŞİFRE'), findsOneWidget);
+    expect(find.text('Giriş Yap'), findsOneWidget);
+    expect(find.text('Şifremi unuttum'), findsOneWidget);
     expect(find.text('Google ile Giriş Yap'), findsOneWidget);
+    expect(find.text('Koç'), findsNothing);
+    expect(find.text('Admin'), findsNothing);
+    expect(find.text('Öğrenci'), findsNothing);
+    expect(find.text('Veli'), findsNothing);
   });
 
   testWidgets('KOCIO açılış ekranı temel gezinmeyi gösterir', (tester) async {
