@@ -97,11 +97,26 @@ class TopicProgress {
 }
 
 class FocusSession {
-  FocusSession(this.date, this.minutes);
+  FocusSession(this.date, this.minutes, {String? id})
+      : id = id ?? DateTime.now().microsecondsSinceEpoch.toString();
+  final String id;
   String date;
   int minutes;
-  Map<String, dynamic> toJson() => {'date': date, 'minutes': minutes};
-  factory FocusSession.fromJson(Map<String, dynamic> j) => FocusSession(j['date'], j['minutes']);
+  Map<String, dynamic> toJson() => {'id': id, 'date': date, 'minutes': minutes};
+  factory FocusSession.fromJson(Map<String, dynamic> j) => FocusSession(
+    j['date'], j['minutes'], id: j['id']?.toString(),
+  );
+}
+
+class StudentNote {
+  StudentNote(this.content, {String? id})
+      : id = id ?? DateTime.now().microsecondsSinceEpoch.toString();
+  final String id;
+  String content;
+  Map<String, dynamic> toJson() => {'id': id, 'content': content};
+  factory StudentNote.fromJson(Map<String, dynamic> j) => StudentNote(
+    j['content']?.toString() ?? '', id: j['id']?.toString(),
+  );
 }
 
 class WeekPlanEntry {
@@ -303,7 +318,7 @@ class _StudentHomeState extends State<StudentHome> {
     StudyTask('Osmanlı kültür ve medeniyet', 'Tarih', 35),
     StudyTask('Türkiye’nin iklimi', 'Coğrafya', 30),
   ];
-  List<String> notes = ['Bugün hedefim 3 saat verimli çalışmak.'];
+  List<StudentNote> notes = [StudentNote('Bugün hedefim 3 saat verimli çalışmak.')];
   List<String> coachingHistory = [];
   List<String> coachAgenda = [ ];
   List<CoachFeedback> coachFeedbacks = [];
@@ -355,7 +370,10 @@ class _StudentHomeState extends State<StudentHome> {
       final t = p.getString('tasks');
       if (t != null) tasks = (jsonDecode(t) as List).map((e) => StudyTask.fromJson(e)).toList();
       final n = p.getString('notes');
-      if (n != null) notes = List<String>.from(jsonDecode(n));
+      if (n != null) notes = (jsonDecode(n) as List).map((item) {
+        if (item is Map) return StudentNote.fromJson(Map<String, dynamic>.from(item));
+        return StudentNote(item.toString());
+      }).toList();
       final ch = p.getString('coachingHistory');
       if (ch != null) coachingHistory = List<String>.from(jsonDecode(ch));
       final ca = p.getString('coachAgenda');
@@ -385,7 +403,7 @@ class _StudentHomeState extends State<StudentHome> {
     await p.setString('examGoal', examGoal);
     await p.setString('targetNote', targetNote);
     await p.setString('tasks', jsonEncode(tasks.map((e) => e.toJson()).toList()));
-    await p.setString('notes', jsonEncode(notes));
+    await p.setString('notes', jsonEncode(notes.map((e) => e.toJson()).toList()));
     await p.setString('coachingHistory', jsonEncode(coachingHistory));
     await p.setString('coachAgenda', jsonEncode(coachAgenda));
     await p.setString('coachFeedbacks', jsonEncode(coachFeedbacks.map((e) => e.toJson()).toList()));
@@ -1445,6 +1463,27 @@ class _StudentHomeState extends State<StudentHome> {
     final remoteWeekPlan = await client.from('week_plan_entries')
         .select('client_key,day,subject,task,minutes,done')
         .eq('student_user_id', user.id);
+    final remoteNotes = await client.from('student_notes')
+        .select('client_key,content')
+        .eq('student_user_id', user.id)
+        .order('updated_at', ascending: false);
+    final noteMap = <String, StudentNote>{for (final note in notes) note.id: note};
+    for (final row in remoteNotes) {
+      final key = (row['client_key'] ?? '').toString();
+      if (key.isEmpty) continue;
+      noteMap[key] = StudentNote(row['content'] as String, id: key);
+    }
+    final remoteFocusSessions = await client.from('focus_sessions')
+        .select('client_key,session_date,minutes')
+        .eq('student_user_id', user.id)
+        .order('session_date', ascending: false);
+    final focusMap = <String, FocusSession>{for (final session in focusSessions) session.id: session};
+    for (final row in remoteFocusSessions) {
+      final key = (row['client_key'] ?? '').toString();
+      if (key.isEmpty) continue;
+      final date = DateTime.parse(row['session_date'] as String).toIso8601String();
+      focusMap[key] = FocusSession(date, (row['minutes'] as num).toInt(), id: key);
+    }
     final weekPlanMap = <String, WeekPlanEntry>{
       for (final entry in weekPlan) entry.id: entry,
     };
@@ -1467,6 +1506,9 @@ class _StudentHomeState extends State<StudentHome> {
       exams = examMap.values.toList()
         ..sort((a, b) => b.date.compareTo(a.date));
       weekPlan = weekPlanMap.values.toList();
+      notes = noteMap.values.toList();
+      focusSessions = focusMap.values.toList()
+        ..sort((a, b) => b.date.compareTo(a.date));
     });
   }
 
@@ -1511,6 +1553,67 @@ class _StudentHomeState extends State<StudentHome> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Haftalık plan eşitlenemedi. Supabase 0009 migration dosyasını kontrol et.')),
       );
+    }
+  }
+
+  Future<void> _syncStudentNotesToCloud() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (!supabaseConfigured || user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önce KOCIO hesabına giriş yapmalısın.')));
+      return;
+    }
+    if (notes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Eşitlenecek öğrenci notu bulunmuyor.')));
+      return;
+    }
+    try {
+      await client.from('student_notes').upsert(
+        notes.map((note) => {
+          'student_user_id': user.id,
+          'client_key': note.id,
+          'content': note.content,
+        }).toList(),
+        onConflict: 'student_user_id,client_key',
+      );
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${notes.length} öğrenci notu bulutla eşitlendi.')),
+      );
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Not eşitleme başarısız: ${e.message}')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Notlar eşitlenemedi. Supabase 0009 migration dosyasını kontrol et.')));
+    }
+  }
+
+  Future<void> _syncFocusSessionsToCloud() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (!supabaseConfigured || user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önce KOCIO hesabına giriş yapmalısın.')));
+      return;
+    }
+    if (focusSessions.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Eşitlenecek odak oturumu bulunmuyor.')));
+      return;
+    }
+    try {
+      await client.from('focus_sessions').upsert(
+        focusSessions.map((session) => {
+          'student_user_id': user.id,
+          'client_key': session.id,
+          'session_date': DateTime.parse(session.date).toLocal().toIso8601String().substring(0, 10),
+          'minutes': session.minutes,
+        }).toList(),
+        onConflict: 'student_user_id,client_key',
+      );
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${focusSessions.length} odak oturumu bulutla eşitlendi.')),
+      );
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Odak geçmişi eşitleme başarısız: ${e.message}')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Odak geçmişi eşitlenemedi. Supabase 0009 migration dosyasını kontrol et.')));
     }
   }
 
@@ -1625,7 +1728,7 @@ class _StudentHomeState extends State<StudentHome> {
     'student': student, 'studentId': studentId, 'institutionName': institutionName,
     'coachName': coachName, 'examGoal': examGoal, 'targetNote': targetNote,
     'tasks': tasks.map((e) => e.toJson()).toList(),
-    'notes': notes, 'coachingHistory': coachingHistory, 'coachAgenda': coachAgenda,
+    'notes': notes.map((e) => e.toJson()).toList(), 'coachingHistory': coachingHistory, 'coachAgenda': coachAgenda,
     'coachFeedbacks': coachFeedbacks.map((e) => e.toJson()).toList(),
     'coachAssignments': coachAssignments.map((e) => e.toJson()).toList(),
     'exams': exams.map((e) => e.toJson()).toList(),
@@ -1682,7 +1785,10 @@ class _StudentHomeState extends State<StudentHome> {
         examGoal = backup['examGoal'] as String? ?? 'Genel';
         targetNote = backup['targetNote'] as String? ?? 'Hedefini belirle';
         tasks = ((backup['tasks'] as List?) ?? []).map((e) => StudyTask.fromJson(Map<String, dynamic>.from(e))).toList();
-        notes = List<String>.from((backup['notes'] as List?) ?? []);
+        notes = ((backup['notes'] as List?) ?? []).map((item) {
+          if (item is Map) return StudentNote.fromJson(Map<String, dynamic>.from(item));
+          return StudentNote(item.toString());
+        }).toList();
         coachingHistory = List<String>.from((backup['coachingHistory'] as List?) ?? []);
         coachAgenda = List<String>.from((backup['coachAgenda'] as List?) ?? []);
         coachFeedbacks = ((backup['coachFeedbacks'] as List?) ?? []).map((e) => CoachFeedback.fromJson(Map<String, dynamic>.from(e))).toList();
@@ -2156,6 +2262,11 @@ class _StudentHomeState extends State<StudentHome> {
 
   Widget _focus() => ListView(padding: const EdgeInsets.all(20), children: [
     _sectionTitle('Odaklanma zamanı'),
+    Align(alignment: Alignment.centerRight, child: TextButton.icon(
+      onPressed: _syncFocusSessionsToCloud,
+      icon: const Icon(Icons.cloud_sync_outlined),
+      label: const Text('Odak geçmişini eşitle'),
+    )),
     const Text('Pomodoro yöntemiyle dikkatini tek bir işe ver. 25 dakika çalış, ardından mola ver.', style: TextStyle(color: Colors.blueGrey)),
     const SizedBox(height: 28),
     Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 20), child: Column(children: [
@@ -2450,8 +2561,33 @@ class _StudentHomeState extends State<StudentHome> {
     _sectionTitle('Koç notlarım'),
     TextField(controller: noteController, minLines: 2, maxLines: 4, decoration: const InputDecoration(hintText: 'Yeni notunu yaz...', border: OutlineInputBorder())),
     const SizedBox(height: 8),
-    FilledButton.icon(onPressed: () { if (noteController.text.trim().isEmpty) return; setState(() { notes.insert(0, noteController.text.trim()); noteController.clear(); }); _save(); }, icon: const Icon(Icons.add), label: const Text('Not ekle')),
+    Row(children: [
+      Expanded(child: FilledButton.icon(onPressed: () {
+        final value = noteController.text.trim();
+        if (value.isEmpty) return;
+        setState(() { notes.insert(0, StudentNote(value)); noteController.clear(); });
+        _save();
+      }, icon: const Icon(Icons.add), label: const Text('Not ekle'))),
+      const SizedBox(width: 8),
+      OutlinedButton.icon(onPressed: _syncStudentNotesToCloud, icon: const Icon(Icons.cloud_sync_outlined), label: const Text('Eşitle')),
+    ]),
     const SizedBox(height: 12),
-    ...notes.map((n) => Dismissible(key: ValueKey(n + notes.indexOf(n).toString()), direction: DismissDirection.endToStart, onDismissed: (_) { setState(() => notes.remove(n)); _save(); }, background: Container(alignment: Alignment.centerRight, padding: const EdgeInsets.only(right: 20), color: Colors.red.shade100, child: const Icon(Icons.delete_outline, color: Colors.red)), child: Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(n))))),
+    ...notes.map((note) => Dismissible(
+      key: ValueKey(note.id),
+      direction: DismissDirection.endToStart,
+      onDismissed: (_) async {
+        setState(() => notes.removeWhere((item) => item.id == note.id));
+        _save();
+        final user = supabaseConfigured ? Supabase.instance.client.auth.currentUser : null;
+        if (user != null) {
+          try {
+            await Supabase.instance.client.from('student_notes')
+                .delete().eq('student_user_id', user.id).eq('client_key', note.id);
+          } catch (_) { /* Local deletion remains available offline. */ }
+        }
+      },
+      background: Container(alignment: Alignment.centerRight, padding: const EdgeInsets.only(right: 20), color: Colors.red.shade100, child: const Icon(Icons.delete_outline, color: Colors.red)),
+      child: Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(note.content))),
+    )),
   ]);
 }
