@@ -332,6 +332,19 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
           'institutionName': 'Bireysel Veli Hesabı',
         });
       }
+      // Independent coach workspace is available only while at least one
+      // student has actively consented to connect.
+      final coachRows = await Supabase.instance.client
+          .from('independent_coach_consents').select('id')
+          .eq('coach_user_id', user.id).eq('status', 'active').limit(1);
+      if ((coachRows as List).isNotEmpty &&
+          !workspaces.any((workspace) => workspace['role'] == 'coach' && workspace['institutionId'] == '')) {
+        workspaces.add({
+          'role': 'coach',
+          'institutionId': '',
+          'institutionName': 'Bireysel Koç Hesabı',
+        });
+      }
       // A profile without an institution membership is a valid independent
       // learner account. Membership roles still take precedence for institution
       // workspaces; platform admins are routed separately below.
@@ -1816,7 +1829,9 @@ class _StudentHomeState extends State<StudentHome> {
         ]),
         actions: [
           if (widget.initialRole == 'student' || widget.initialRole == 'parent')
-            IconButton(tooltip: widget.initialRole == 'student' ? 'Veli daveti oluştur' : 'Öğrenci davet kodu gir', onPressed: _manageGuardianLink, icon: const Icon(Icons.family_restroom_outlined)),
+            IconButton(tooltip: widget.initialRole == 'student' ? 'Veli bağlantılarım' : 'Öğrenci davet kodu gir', onPressed: _manageGuardianLink, icon: const Icon(Icons.family_restroom_outlined)),
+          if (widget.initialRole == 'student' || widget.initialRole == 'coach')
+            IconButton(tooltip: widget.initialRole == 'coach' ? 'Öğrenci davet et' : 'Koç davet kodu gir', onPressed: _manageIndependentCoachLink, icon: const Icon(Icons.workspace_premium_outlined)),
           if (widget.initialRole != 'parent')
             IconButton(tooltip: 'Veli paneli', onPressed: _openParentReports, icon: const Icon(Icons.family_restroom_outlined)),
           IconButton(tooltip: 'KOCIO hesabı', onPressed: () => showDialog<void>(context: context, builder: (_) => AccountAccessDialog(onAuthenticated: _syncProfileToCloud, onSignedOut: _handleSignedOut)), icon: const Icon(Icons.account_circle_outlined)),
@@ -1915,10 +1930,20 @@ class _StudentHomeState extends State<StudentHome> {
               institutionIds.contains(requestedInstitutionId)
           ? [requestedInstitutionId]
           : institutionIds;
+      final independentWorkspace = widget.initialInstitutionId == null ||
+          widget.initialInstitutionId!.isEmpty;
+      final independentRows = independentWorkspace
+          ? await client.rpc('get_independent_coach_students')
+          : <dynamic>[];
+      final independentStudents = List<Map<String, dynamic>>.from(
+        (independentRows as List).map((row) => Map<String, dynamic>.from(row as Map)),
+      );
       if (scopedInstitutionIds.isEmpty) {
         if (mounted) setState(() {
-          cloudCoachStudents = [];
-          coachStudentsError = 'Bu hesap için aktif koç kurum üyeliği bulunamadı.';
+          cloudCoachStudents = independentStudents;
+          coachStudentsError = independentStudents.isEmpty
+              ? 'Henüz öğrencin yok. Öğrenci davet kodunu paylaşarak bağlantı kurabilirsin.'
+              : null;
         });
         return;
       }
@@ -1928,12 +1953,22 @@ class _StudentHomeState extends State<StudentHome> {
           .eq('status', 'active')
           .inFilter('institution_id', scopedInstitutionIds);
       final studentIds = (links as List).map((row) => row['student_user_id'] as String).toSet().toList();
-      if (studentIds.isEmpty) {
-        setState(() { cloudCoachStudents = []; coachStudentsError = 'Henüz bu koça atanmış öğrenci bulunmuyor.'; });
-        return;
-      }
-      final profiles = await client.from('profiles').select('id,display_name,exam_goal,target_note').inFilter('id', studentIds);
-      if (mounted) setState(() { cloudCoachStudents = List<Map<String, dynamic>>.from(profiles); coachStudentsError = null; });
+      final profiles = studentIds.isEmpty ? <dynamic>[] :
+          await client.from('profiles').select('id,display_name,exam_goal,target_note').inFilter('id', studentIds);
+      final combined = <String, Map<String, dynamic>>{
+        for (final row in profiles) (row['id'] ?? '').toString(): Map<String, dynamic>.from(row),
+        for (final row in independentStudents) (row['student_id'] ?? '').toString(): {
+          'id': row['student_id'], 'display_name': row['student_name'],
+          'exam_goal': row['exam_goal'], 'target_note': row['target_note'],
+        },
+      };
+      combined.remove('');
+      if (mounted) setState(() {
+        cloudCoachStudents = combined.values.toList();
+        coachStudentsError = cloudCoachStudents.isEmpty
+            ? 'Henüz bu koça atanmış öğrenci bulunmuyor.'
+            : null;
+      });
     } on PostgrestException catch (e) {
       if (mounted) setState(() => coachStudentsError = 'Öğrenci listesi alınamadı: ${e.message}');
     } catch (_) {
@@ -2131,6 +2166,67 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+
+  Future<void> _manageIndependentCoachLink() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) return;
+    if (widget.initialRole == 'coach') {
+      try {
+        final code = await client.rpc('create_independent_coach_invite');
+        if (!mounted) return;
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Öğrenci davet kodun hazır'),
+            content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Kodu öğrenciyle paylaş. Öğrenci kabul etmeden hesabına erişemezsin.'),
+              const SizedBox(height: 14),
+              SelectableText(code.toString(), style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900, letterSpacing: 2, color: navy)),
+              const SizedBox(height: 8),
+              const Text('Kod 7 gün geçerlidir ve tek kullanımlıktır.'),
+            ]),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Kapat')),
+              FilledButton.icon(
+                onPressed: () => Clipboard.setData(ClipboardData(text: code.toString())),
+                icon: const Icon(Icons.copy), label: const Text('Kodu kopyala'),
+              ),
+            ],
+          ),
+        );
+      } on PostgrestException catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Davet oluşturulamadı: ${e.message}')));
+      }
+      return;
+    }
+
+    final controller = TextEditingController();
+    final code = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Koç davet kodu'),
+        content: TextField(
+          controller: controller,
+          textCapitalization: TextCapitalization.characters,
+          maxLength: 12,
+          decoration: const InputDecoration(labelText: '12 karakterli kod', hintText: 'Örn. A1B2C3D4E5F6'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim().toUpperCase()), child: const Text('Bağlan')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (code == null || code.length != 12) return;
+    try {
+      await client.rpc('accept_independent_coach_invite', params: {'p_code': code});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Koç bağlantısı onaylandı. İstediğin zaman erişimi iptal edebilirsin.')));
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Koç bağlantısı kurulamadı: ${e.message}')));
+    }
+  }
 
   Future<void> _showGuardianConnections() async {
     final client = Supabase.instance.client;
