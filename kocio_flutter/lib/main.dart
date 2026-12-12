@@ -278,7 +278,9 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
       return;
     }
     final prefs = await SharedPreferences.getInstance();
-    final role = prefs.getString('kocio.loginRole.${user.id}') ?? 'student';
+    final role = prefs.getString('kocio.loginRole.${user.id}') ?? prefs.getString('kocio.loginRole.pending') ?? 'student';
+    await prefs.setString('kocio.loginRole.${user.id}', role);
+    await prefs.remove('kocio.loginRole.pending');
     if (mounted) setState(() { activeRole = role; resolving = false; });
   }
   @override
