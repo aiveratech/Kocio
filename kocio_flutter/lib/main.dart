@@ -606,7 +606,8 @@ class StudentHome extends StatefulWidget {
 class _StudentHomeState extends State<StudentHome> {
   String _storageScope = 'guest';
   String _storageKey(String key) => 'kocio.$_storageScope.$key';
-  int tab = 0;\n  bool _parentReportOpened = false;
+  int tab = 0;
+  bool _parentReportOpened = false;
   String student = 'Demo Öğrenci';
   String studentId = '';
   String institutionName = '';
