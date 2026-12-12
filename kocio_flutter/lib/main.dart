@@ -1886,12 +1886,25 @@ class _StudentHomeState extends State<StudentHome> {
       final client = Supabase.instance.client;
       final userId = client.auth.currentUser!.id;
       final membership = await client.from('memberships').select('institution_id').eq('user_id', userId).eq('role', 'coach').eq('status', 'active');
-      final institutionIds = (membership as List).map((row) => row['institution_id'] as String).toSet().toList();
-      if (institutionIds.isEmpty) {
-        setState(() { cloudCoachStudents = []; coachStudentsError = 'Bu hesap için aktif koç kurum üyeliği bulunamadı.'; });
+      final institutionIds = (membership as List)
+          .map((row) => row['institution_id'] as String).toSet().toList();
+      final requestedInstitutionId = widget.initialInstitutionId;
+      final scopedInstitutionIds = requestedInstitutionId != null &&
+              institutionIds.contains(requestedInstitutionId)
+          ? [requestedInstitutionId]
+          : institutionIds;
+      if (scopedInstitutionIds.isEmpty) {
+        if (mounted) setState(() {
+          cloudCoachStudents = [];
+          coachStudentsError = 'Bu hesap için aktif koç kurum üyeliği bulunamadı.';
+        });
         return;
       }
-      final links = await client.from('coach_students').select('student_user_id,institution_id,assigned_at').eq('coach_user_id', userId).eq('status', 'active').inFilter('institution_id', institutionIds);
+      final links = await client.from('coach_students')
+          .select('student_user_id,institution_id,assigned_at')
+          .eq('coach_user_id', userId)
+          .eq('status', 'active')
+          .inFilter('institution_id', scopedInstitutionIds);
       final studentIds = (links as List).map((row) => row['student_user_id'] as String).toSet().toList();
       if (studentIds.isEmpty) {
         setState(() { cloudCoachStudents = []; coachStudentsError = 'Henüz bu koça atanmış öğrenci bulunmuyor.'; });
