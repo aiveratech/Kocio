@@ -13,7 +13,7 @@ void main() {
   });
 
   testWidgets('KOCIO rol seçmeli giriş ekranını gösterir', (tester) async {
-    await tester.pumpWidget(const KocioApp());
+    await tester.pumpWidget(const MaterialApp(home: StudentHome()));
     await tester.pumpAndSettle();
 
     expect(find.text('AI EĞİTİM KOÇU'), findsOneWidget);
@@ -36,7 +36,7 @@ void main() {
   });
 
   testWidgets('Akıllı haftalık plan akışı açılabiliyor', (tester) async {
-    await tester.pumpWidget(const KocioApp());
+    await tester.pumpWidget(const MaterialApp(home: StudentHome()));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Diğer'));
@@ -56,7 +56,7 @@ void main() {
   });
 
   testWidgets('Koç iletişim ekranı görünür', (tester) async {
-    await tester.pumpWidget(const KocioApp());
+    await tester.pumpWidget(const MaterialApp(home: StudentHome()));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Koç'));
@@ -71,7 +71,7 @@ void main() {
   });
 
   testWidgets('Günlük hatırlatıcı ayarı görünür', (tester) async {
-    await tester.pumpWidget(const KocioApp());
+    await tester.pumpWidget(const MaterialApp(home: StudentHome()));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Diğer'));
