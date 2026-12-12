@@ -706,12 +706,20 @@ class _StudentHomeState extends State<StudentHome> {
       final examRows = await client.from('exam_records').select('name,taken_at,correct,wrong,empty').eq('student_user_id', studentId).order('taken_at', ascending: false).limit(10);
       final topicRows = await client.from('topic_progress').select('subject,topic,percent,completed').eq('student_user_id', studentId).order('percent', ascending: true).limit(30);
       final taskRows = await client.from('study_tasks').select('title,subject,minutes,status,created_at').eq('student_user_id', studentId).eq('source', 'coach').order('created_at', ascending: false).limit(30);
+      final weekPlanRows = await client.from('week_plan_entries').select('day,subject,task,minutes,done').eq('student_user_id', studentId);
+      final noteRows = await client.from('student_notes').select('content,updated_at').eq('student_user_id', studentId).order('updated_at', ascending: false).limit(10);
+      final focusRows = await client.from('focus_sessions').select('session_date,minutes').eq('student_user_id', studentId).order('session_date', ascending: false).limit(30);
       if (mounted) Navigator.of(context, rootNavigator: true).pop();
       if (!mounted) return;
       final exams = List<Map<String, dynamic>>.from(examRows);
       final topics = List<Map<String, dynamic>>.from(topicRows);
       final tasks = List<Map<String, dynamic>>.from(taskRows);
+      final weekPlans = List<Map<String, dynamic>>.from(weekPlanRows);
+      final studentNotes = List<Map<String, dynamic>>.from(noteRows);
+      final focusHistory = List<Map<String, dynamic>>.from(focusRows);
       final completedTasks = tasks.where((row) => row['status'] == 'completed').length;
+      final completedWeekPlans = weekPlans.where((row) => row['done'] == true).length;
+      final focusMinutes = focusHistory.fold<int>(0, (sum, row) => sum + ((row['minutes'] as num?)?.toInt() ?? 0));
       final avgTopic = topics.isEmpty ? 0.0 : topics.fold<double>(0, (sum, row) => sum + ((row['percent'] as num?)?.toDouble() ?? 0)) / topics.length;
       final avgNet = exams.isEmpty ? 0.0 : exams.fold<double>(0, (sum, row) => sum + ((row['correct'] as num?)?.toDouble() ?? 0) - ((row['wrong'] as num?)?.toDouble() ?? 0) / 4) / exams.length;
       await showDialog<void>(
@@ -729,6 +737,8 @@ class _StudentHomeState extends State<StudentHome> {
                   _metricCard('Ortalama net', avgNet.toStringAsFixed(1), Icons.trending_up),
                   _metricCard('Konu ortalaması', '${avgTopic.toStringAsFixed(0)}%', Icons.menu_book_outlined),
                   _metricCard('Görev', '$completedTasks/${tasks.length}', Icons.task_alt),
+                  _metricCard('Haftalık plan', '$completedWeekPlans/${weekPlans.length}', Icons.calendar_month),
+                  _metricCard('Odak süresi', '${(focusMinutes / 60).toStringAsFixed(1)} sa', Icons.timer_outlined),
                 ]),
                 const Divider(height: 24),
                 const Text('Son denemeler', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
@@ -751,6 +761,30 @@ class _StudentHomeState extends State<StudentHome> {
                     const SizedBox(height: 4),
                     LinearProgressIndicator(value: (((row['percent'] as num?)?.toDouble() ?? 0) / 100).clamp(0.0, 1.0)),
                   ]),
+                )),
+                const Divider(height: 24),
+                const Text('Haftalık çalışma planı', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                if (weekPlans.isEmpty) const Text('Henüz haftalık plan kaydı bulunmuyor.') else ...weekPlans.take(14).map((row) => ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(row['done'] == true ? Icons.check_circle : Icons.radio_button_unchecked, color: row['done'] == true ? Colors.green : blue),
+                  title: Text(row['task'] as String? ?? 'Çalışma görevi'),
+                  subtitle: Text('${row['day'] ?? ''} • ${row['subject'] ?? 'Genel'} • ${row['minutes'] ?? 0} dk'),
+                )),
+                const Divider(height: 24),
+                const Text('Son öğrenci notları', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                if (studentNotes.isEmpty) const Text('Henüz öğrenci notu bulunmuyor.') else ...studentNotes.map((row) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Text('• ${row['content'] ?? ''}', maxLines: 3, overflow: TextOverflow.ellipsis),
+                )),
+                const Divider(height: 24),
+                const Text('Son odak oturumları', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                if (focusHistory.isEmpty) const Text('Henüz odak oturumu bulunmuyor.') else ...focusHistory.take(8).map((row) => ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.timer_outlined, color: blue),
+                  title: Text('${row['minutes'] ?? 0} dakika odak çalışması'),
+                  subtitle: Text((row['session_date'] ?? '').toString()),
                 )),
                 const Divider(height: 24),
                 const Text('Koç görevleri', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
