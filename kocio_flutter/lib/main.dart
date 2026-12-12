@@ -317,6 +317,21 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
         'institutionId': row['institution_id'].toString(),
         'institutionName': institutionNames[row['institution_id'].toString()] ?? 'Kurum',
       }).toList();
+      // Independent parent access is granted only by a student's explicit consent.
+      final guardianRows = await Supabase.instance.client
+          .from('guardian_student_consents')
+          .select('id')
+          .eq('parent_user_id', user.id)
+          .eq('status', 'active')
+          .limit(1);
+      if ((guardianRows as List).isNotEmpty &&
+          !workspaces.any((workspace) => workspace['role'] == 'parent')) {
+        workspaces.add({
+          'role': 'parent',
+          'institutionId': '',
+          'institutionName': 'Bireysel Veli Hesabı',
+        });
+      }
       // A profile without an institution membership is a valid independent
       // learner account. Membership roles still take precedence for institution
       // workspaces; platform admins are routed separately below.
@@ -1799,7 +1814,14 @@ class _StudentHomeState extends State<StudentHome> {
           const SizedBox(width: 12),
           const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('KOCIO', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1, color: navy)), Text('Öğrenci çalışma merkezi', style: TextStyle(fontSize: 11, color: Colors.blueGrey))]),
         ]),
-        actions: [IconButton(tooltip: 'Veli paneli', onPressed: _openParentReports, icon: const Icon(Icons.family_restroom_outlined)), IconButton(tooltip: 'KOCIO hesabı', onPressed: () => showDialog<void>(context: context, builder: (_) => AccountAccessDialog(onAuthenticated: _syncProfileToCloud, onSignedOut: _handleSignedOut)), icon: const Icon(Icons.account_circle_outlined)), IconButton(tooltip: 'Profil ve hedefler', onPressed: _editProfile, icon: const Icon(Icons.edit_outlined))],
+        actions: [
+          if (widget.initialRole == 'student' || widget.initialRole == 'parent')
+            IconButton(tooltip: widget.initialRole == 'student' ? 'Veli daveti oluştur' : 'Öğrenci davet kodu gir', onPressed: _manageGuardianLink, icon: const Icon(Icons.family_restroom_outlined)),
+          if (widget.initialRole != 'parent')
+            IconButton(tooltip: 'Veli paneli', onPressed: _openParentReports, icon: const Icon(Icons.family_restroom_outlined)),
+          IconButton(tooltip: 'KOCIO hesabı', onPressed: () => showDialog<void>(context: context, builder: (_) => AccountAccessDialog(onAuthenticated: _syncProfileToCloud, onSignedOut: _handleSignedOut)), icon: const Icon(Icons.account_circle_outlined)),
+          IconButton(tooltip: 'Profil ve hedefler', onPressed: _editProfile, icon: const Icon(Icons.edit_outlined)),
+        ],
       ),
       body: SafeArea(child: loaded ? pages[tab] : const Center(child: CircularProgressIndicator())),
       bottomNavigationBar: NavigationBar(
@@ -2109,6 +2131,66 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+
+  Future<void> _manageGuardianLink() async {
+    final client = supabaseConfigured ? Supabase.instance.client : null;
+    final user = client?.auth.currentUser;
+    if (client == null || user == null) return;
+    if (widget.initialRole == 'student') {
+      try {
+        final code = await client.rpc('create_guardian_link_invite');
+        if (!mounted) return;
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Veli davet kodun hazır'),
+            content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Bu kodu veli hesabında kullanmasını istediğin kişiyle paylaş. Onay verilmeden öğrenci bilgilerin paylaşılmaz.'),
+              const SizedBox(height: 14),
+              SelectableText(code.toString(), style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900, letterSpacing: 2, color: navy)),
+              const SizedBox(height: 8),
+              const Text('Kod 7 gün geçerlidir ve tek kullanımlıktır.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+            ]),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Kapat')),
+              FilledButton.icon(onPressed: () {
+                Clipboard.setData(ClipboardData(text: code.toString()));
+                Navigator.pop(dialogContext);
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Davet kodu kopyalandı.')));
+              }, icon: const Icon(Icons.copy), label: const Text('Kodu kopyala')),
+            ],
+          ),
+        );
+      } on PostgrestException catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Davet oluşturulamadı: ${e.message}')));
+      }
+      return;
+    }
+    if (widget.initialRole == 'parent') {
+      final controller = TextEditingController();
+      final code = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Öğrenci davet kodunu gir'),
+          content: TextField(controller: controller, autofocus: true, maxLength: 12, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: '12 karakterli davet kodu')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim().toUpperCase()), child: const Text('Bağlan')),
+          ],
+        ),
+      );
+      controller.dispose();
+      if (code == null || code.length != 12) return;
+      try {
+        await client.rpc('accept_guardian_link_invite', params: {'p_code': code});
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Öğrenci bağlantısı onaylandı. Öğrencinin paylaştığı bilgilere erişebilirsin.')));
+        await _openParentReports();
+      } on PostgrestException catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Bağlantı kurulamadı: ${e.message}')));
+      }
+    }
+  }
 
   Future<void> _openParentReports() async {
     final client = supabaseConfigured ? Supabase.instance.client : null;
