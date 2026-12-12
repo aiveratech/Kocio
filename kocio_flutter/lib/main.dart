@@ -2675,7 +2675,7 @@ class _StudentHomeState extends State<StudentHome> {
     ));
     if (ok == true && mounted) {
       final values = [solved, correct, wrong, empty].map((c) => int.tryParse(c.text.trim())).toList();
-      if (values.any((v) => v == null || v! < 0) || values[1]! + values[2]! + values[3]! > values[0]!) {
+      if (values.any((v) => v == null || v < 0) || values[1]! + values[2]! + values[3]! > values[0]!) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Soru sayıları geçersiz. Doğru + yanlış + boş, çözülen soru sayısını aşamaz.')));
       } else {
         setState(() {
