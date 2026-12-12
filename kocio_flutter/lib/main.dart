@@ -1749,6 +1749,12 @@ class _StudentHomeState extends State<StudentHome> {
       ...studentExamStructures.map((exam) {
         final sessions = List<Map<String, dynamic>>.from(exam['sessions'] as List);
         final subjects = List<Map<String, dynamic>>.from(exam['subjects'] as List);
+        final sourceTitle = sessions.isNotEmpty
+            ? (sessions.first['source_title'] ?? '').toString()
+            : (subjects.isNotEmpty ? (subjects.first['source_title'] ?? '').toString() : '');
+        final sourceUrl = sessions.isNotEmpty
+            ? (sessions.first['source_url'] ?? '').toString()
+            : (subjects.isNotEmpty ? (subjects.first['source_url'] ?? '').toString() : '');
         return Card(
           child: Padding(padding: const EdgeInsets.all(15), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1804,12 +1810,6 @@ class _StudentHomeState extends State<StudentHome> {
               padding: EdgeInsets.only(top: 10),
               child: Text('Bu sınav için oturum, ders ve konu içerikleri henüz tanımlanmamış. Resmî kılavuz doğrulanmadan içerik veya puanlama kuralı gösterilmeyecek.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
             ),
-            final sourceTitle = sessions.isNotEmpty
-                ? (sessions.first['source_title'] ?? '').toString()
-                : (subjects.isNotEmpty ? (subjects.first['source_title'] ?? '').toString() : '');
-            final sourceUrl = sessions.isNotEmpty
-                ? (sessions.first['source_url'] ?? '').toString()
-                : (subjects.isNotEmpty ? (subjects.first['source_url'] ?? '').toString() : '');
             if (sourceTitle.isNotEmpty) ...[
               const Divider(height: 20),
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
