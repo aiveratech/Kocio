@@ -1693,7 +1693,7 @@ class _StudentHomeState extends State<StudentHome> {
         final subjects = List<Map<String, dynamic>>.from(subjectsRaw);
         for (final subject in subjects) {
           final topicRows = await client.from('exam_topics')
-              .select('id,name,parent_topic_id')
+              .select('id,name,parent_topic_id,source_title,source_url,verified_at,curriculum_year,verification_status')
               .eq('subject_id', subject['id']).eq('is_active', true).order('sort_order');
           subject['topics'] = List<Map<String, dynamic>>.from(topicRows);
         }
@@ -1802,7 +1802,20 @@ class _StudentHomeState extends State<StudentHome> {
                   subtitle: Text('${subjectTopics.length} konu${subject['question_count'] == null ? '' : ' · ${subject['question_count']} soru'}'),
                   children: subjectTopics.isEmpty
                       ? [const ListTile(dense: true, title: Text('Bu ders için konu başlığı henüz eklenmedi.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)))]
-                      : subjectTopics.map((topic) => ListTile(dense: true, visualDensity: VisualDensity.compact, leading: const Icon(Icons.circle, size: 7, color: blue), title: Text(topic['name'].toString(), style: const TextStyle(fontSize: 13)))).toList(),
+                      : subjectTopics.map((topic) {
+                        final topicStatus = (topic['verification_status'] ?? 'draft').toString();
+                        final topicSource = (topic['source_title'] ?? '').toString();
+                        final topicYear = (topic['curriculum_year'] ?? '').toString();
+                        return ListTile(
+                          dense: true,
+                          visualDensity: VisualDensity.compact,
+                          leading: Icon(topicStatus == 'verified' ? Icons.verified_rounded : Icons.circle_outlined, size: 15, color: topicStatus == 'verified' ? Colors.teal : Colors.blueGrey),
+                          title: Text(topic['name'].toString(), style: const TextStyle(fontSize: 13)),
+                          subtitle: topicSource.isEmpty && topicYear.isEmpty
+                              ? const Text('Kaynak doğrulaması bekleniyor', style: TextStyle(fontSize: 10, color: Colors.blueGrey))
+                              : Text([if (topicYear.isNotEmpty) topicYear, if (topicSource.isNotEmpty) topicSource, if (topicStatus != 'verified') 'Doğrulama bekliyor'].join(' · '), style: const TextStyle(fontSize: 10, color: Colors.blueGrey)),
+                        );
+                      }).toList(),
                 );
               }),
             ],
