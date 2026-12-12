@@ -1,0 +1,1 @@
+drop index if exists public.topic_progress_student_subject_topic_key;
