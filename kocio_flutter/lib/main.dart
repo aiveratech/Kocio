@@ -1685,10 +1685,10 @@ class _StudentHomeState extends State<StudentHome> {
         final catalog = Map<String, dynamic>.from(catalogValue);
         final examId = catalog['id'].toString();
         final sessionsRaw = await client.from('exam_sessions')
-            .select('id,code,name,duration_minutes,question_count,valid_from,valid_until')
+            .select('id,code,name,duration_minutes,question_count,valid_from,valid_until,source_title,source_url,verified_at')
             .eq('exam_id', examId).eq('is_active', true).order('sort_order');
         final subjectsRaw = await client.from('exam_subjects')
-            .select('id,code,name,question_count,session_id')
+            .select('id,code,name,question_count,session_id,source_title,source_url,verified_at')
             .eq('exam_id', examId).eq('is_active', true).order('sort_order');
         final subjects = List<Map<String, dynamic>>.from(subjectsRaw);
         for (final subject in subjects) {
@@ -1804,6 +1804,24 @@ class _StudentHomeState extends State<StudentHome> {
               padding: EdgeInsets.only(top: 10),
               child: Text('Bu sınav için oturum, ders ve konu içerikleri henüz tanımlanmamış. Resmî kılavuz doğrulanmadan içerik veya puanlama kuralı gösterilmeyecek.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
             ),
+            final sourceTitle = sessions.isNotEmpty
+                ? (sessions.first['source_title'] ?? '').toString()
+                : (subjects.isNotEmpty ? (subjects.first['source_title'] ?? '').toString() : '');
+            final sourceUrl = sessions.isNotEmpty
+                ? (sessions.first['source_url'] ?? '').toString()
+                : (subjects.isNotEmpty ? (subjects.first['source_url'] ?? '').toString() : '');
+            if (sourceTitle.isNotEmpty) ...[
+              const Divider(height: 20),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Icon(Icons.verified_outlined, color: Colors.teal, size: 17),
+                const SizedBox(width: 7),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('VERİ KAYNAĞI', style: TextStyle(color: Colors.teal, fontSize: 10, fontWeight: FontWeight.w900)),
+                  Text(sourceTitle, style: const TextStyle(color: navy, fontSize: 11, fontWeight: FontWeight.w700)),
+                  if (sourceUrl.isNotEmpty) SelectableText(sourceUrl, style: const TextStyle(color: blue, fontSize: 10)),
+                ])),
+              ]),
+            ],
           ])),
         );
       }),
