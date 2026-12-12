@@ -4897,10 +4897,58 @@ class _StudentHomeState extends State<StudentHome> {
     FilledButton.icon(onPressed: _syncTopicsToCloud, icon: const Icon(Icons.cloud_upload_outlined), label: const Text('Konu ilerlemelerini buluta eşitle')),
   ]);
 
-  Widget _analysis() => ListView(padding: const EdgeInsets.all(16), children: [
+  Widget _analysis() {
+    final subjectTotals = <String, List<int>>{};
+    for (final exam in exams) {
+      for (final result in exam.subjectResults) {
+        final totals = subjectTotals.putIfAbsent(result.subject, () => [0, 0, 0]);
+        totals[0] += result.correct;
+        totals[1] += result.wrong;
+        totals[2] += result.empty;
+      }
+    }
+    final subjectPerformance = subjectTotals.entries.toList()
+      ..sort((a, b) {
+        final aTotal = a.value[0] + a.value[1];
+        final bTotal = b.value[0] + b.value[1];
+        final aRate = aTotal == 0 ? 0.0 : a.value[0] / aTotal;
+        final bRate = bTotal == 0 ? 0.0 : b.value[0] / bTotal;
+        return aRate.compareTo(bRate);
+      });
+    return ListView(padding: const EdgeInsets.all(16), children: [
     _sectionTitle('Deneme analizi'),
     const Text('Doğru, yanlış ve boş sayılarını gir. Net hesabı 4 yanlış = 1 doğru götürür kuralıyla yapılır.', style: TextStyle(color: Colors.blueGrey)),
     const SizedBox(height: 12),
+    if (subjectPerformance.isNotEmpty) ...[
+      _sectionTitle('Denemeler genelinde ders performansı'),
+      const Text('Ders bazlı kayıt bulunan denemelerin toplam sonuçlarıdır. En düşük doğru oranına sahip dersler önce listelenir.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+      const SizedBox(height: 8),
+      Card(
+        child: Column(
+          children: subjectPerformance.map((entry) {
+            final correct = entry.value[0];
+            final wrong = entry.value[1];
+            final empty = entry.value[2];
+            final answered = correct + wrong;
+            final rate = answered == 0 ? 0.0 : correct / answered;
+            final net = correct - wrong / 4;
+            return ListTile(
+              title: Text(entry.key, style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
+              subtitle: Text('D $correct · Y $wrong · B $empty · Net ${net.toStringAsFixed(2)}'),
+              trailing: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text('%${(rate * 100).toStringAsFixed(0)}', style: const TextStyle(color: blue, fontWeight: FontWeight.w900, fontSize: 18)),
+                  const Text('Doğru oranı', style: TextStyle(color: Colors.blueGrey, fontSize: 10)),
+                ],
+              ),
+            );
+          }).toList(),
+        ),
+      ),
+      const SizedBox(height: 12),
+    ],
     TextField(controller: examController, decoration: const InputDecoration(labelText: 'Deneme adı', border: OutlineInputBorder())),
     const SizedBox(height: 10),
     Row(children: [
@@ -5001,6 +5049,7 @@ class _StudentHomeState extends State<StudentHome> {
         )).toList())),
     ])))),
   ]);
+  }
 
   Future<List<SubjectExamResult>?> _editSubjectResults() async {
     final rows = <Map<String, TextEditingController>>[];
