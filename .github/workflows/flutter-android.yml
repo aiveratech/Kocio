@@ -30,6 +30,28 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          gradle = Path('android/app/build.gradle.kts')
+          s = gradle.read_text()
+          if 'isCoreLibraryDesugaringEnabled' not in s:
+              compile = '''    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+'''
+              desugar_compile = '''    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+        isCoreLibraryDesugaringEnabled = true
+    }
+'''
+              if compile in s:
+                  s = s.replace(compile, desugar_compile, 1)
+              else:
+                  s = s.replace('    defaultConfig {', desugar_compile + '\n    defaultConfig {', 1)
+          if 'desugar_jdk_libs' not in s:
+              s = s.replace('dependencies {', 'dependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")', 1)
+          gradle.write_text(s)
+
           p = Path('android/app/src/main/AndroidManifest.xml')
           s = p.read_text()
           nl = chr(10)
