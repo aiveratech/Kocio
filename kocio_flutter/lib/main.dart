@@ -3411,8 +3411,8 @@ class _StudentHomeState extends State<StudentHome> {
         studentId = backup['studentId'] as String? ?? studentId;
         institutionName = backup['institutionName'] as String? ?? '';
         coachName = backup['coachName'] as String? ?? '';
-        examGoal = backup['examGoal'] as String? ?? 'Genel';
-        examGoals = List<String>.from((backup['examGoals'] as List?) ?? [examGoal]);
+        examGoal = backup['examGoal'] as String? ?? '';
+        examGoals = List<String>.from((backup['examGoals'] as List?) ?? (examGoal.isEmpty ? <String>[] : <String>[examGoal]));
         targetNote = backup['targetNote'] as String? ?? 'Hedefini belirle';
         tasks = ((backup['tasks'] as List?) ?? []).map((e) => StudyTask.fromJson(Map<String, dynamic>.from(e))).toList();
         notes = ((backup['notes'] as List?) ?? []).map((item) {
@@ -3610,9 +3610,9 @@ class _StudentHomeState extends State<StudentHome> {
         student = name.text.trim().isEmpty ? 'Öğrenci' : name.text.trim();
         institutionName = institution.text.trim();
         coachName = coach.text.trim();
-        examGoal = exam.text.trim().isEmpty ? 'Genel' : exam.text.trim();
+        examGoal = exam.text.trim();
         final typedExams = examsController.text.split(',').map((value) => value.trim()).where((value) => value.isNotEmpty);
-        examGoals = <String>{examGoal, ...selectedCatalogNames, ...typedExams}.toList();
+        examGoals = <String>{if (examGoal.isNotEmpty) examGoal, ...selectedCatalogNames, ...typedExams}.toList();
         targetNote = target.text.trim().isEmpty ? 'Hedefini belirle' : target.text.trim();
       });
       await _save();
