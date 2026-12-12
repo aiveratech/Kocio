@@ -382,6 +382,8 @@ class StudentHome extends StatefulWidget {
 }
 
 class _StudentHomeState extends State<StudentHome> {
+  String _storageScope = 'guest';
+  String _storageKey(String key) => 'kocio.$_storageScope.$key';
   int tab = 0;
   String student = 'Demo Öğrenci';
   String studentId = '';
@@ -445,72 +447,115 @@ class _StudentHomeState extends State<StudentHome> {
   @override
   void initState() { super.initState(); _load(); }
 
-  Future<void> _handleSignedOut() async {
-    // Never leave the previous account's private dashboard visible after logout.
-    final p = await SharedPreferences.getInstance();
-    for (final key in [
-      'student', 'studentId', 'institutionName', 'coachName', 'examGoal',
-      'examGoals', 'targetNote', 'tasks', 'notes', 'coachingHistory',
-      'coachAgenda', 'coachFeedbacks', 'coachAssignments', 'exams', 'topics',
-      'weeklyGoalHours', 'dailyReminderEnabled', 'dailyReminderHour', 'dailyReminderMinute', 'focusSessions', 'weekPlan',
-    ]) {
-      await p.remove(key);
-    }
-    focusTicker?.cancel();
+  void _resetAccountData() {
+    student = 'Demo Öğrenci';
+    studentId = '';
+    institutionName = '';
+    coachName = '';
+    examGoal = 'KPSS';
+    examGoals = ['KPSS'];
+    targetNote = 'Hedefini belirle';
+    tasks = [];
+    notes = [];
+    coachingHistory = [];
+    coachAgenda = [];
+    coachFeedbacks = [];
+    coachAssignments = [];
+    exams = [];
+    topics = [];
+    focusSessions = [];
+    weekPlan = [];
+    weeklyGoalHours = 24;
+    dailyReminderEnabled = false;
+    dailyReminderHour = 20;
+    dailyReminderMinute = 0;
+    tab = 0;
+    focusRunning = false;
+    focusSeconds = 25 * 60;
+    cloudCoachStudents = [];
+    coachStudentsError = null;
+    adminInstitutionId = null;
+    adminInstitutionName = '';
+    institutionCoaches = [];
+    institutionStudents = [];
+    institutionAssignments = [];
+    loaded = false;
+  }
+
+  Future<void> _activateAccountStorage() async {
+    final user = supabaseConfigured ? Supabase.instance.client.auth.currentUser : null;
+    if (user == null) return;
+    final nextScope = 'user_${user.id}';
+    if (_storageScope == nextScope) return;
+    await _notificationPlugin.cancel(1001);
     if (!mounted) return;
     setState(() {
-      student = 'Demo Öğrenci';
-      studentId = '';
-      institutionName = '';
-      coachName = '';
-      examGoal = 'KPSS';
-      examGoals = ['KPSS'];
-      targetNote = 'Hedefini belirle';
-      tasks = [];
-      notes = [];
-      coachingHistory = [];
-      coachAgenda = [];
-      coachFeedbacks = [];
-      coachAssignments = [];
-      exams = [];
-      topics = [];
-      focusSessions = [];
-      weekPlan = [];
-      weeklyGoalHours = 24;
-      dailyReminderEnabled = false;
-      dailyReminderHour = 20;
-      dailyReminderMinute = 0;
-      tab = 0;
-      focusRunning = false;
-      focusSeconds = 25 * 60;
-      loaded = true;
+      _storageScope = nextScope;
+      _resetAccountData();
     });
+    await _load();
+    if (dailyReminderEnabled) {
+      await _scheduleDailyReminder(dailyReminderHour, dailyReminderMinute);
+    }
+  }
+
+  Future<void> _handleSignedOut() async {
+    // Keep the previous account's namespaced data; only clear the visible session.
+    focusTicker?.cancel();
+    await _notificationPlugin.cancel(1001);
+    if (!mounted) return;
+    setState(() {
+      _storageScope = 'guest';
+      _resetAccountData();
+    });
+    await _load();
   }
 
   Future<void> _load() async {
+    final user = supabaseConfigured ? Supabase.instance.client.auth.currentUser : null;
+    _storageScope = user == null ? 'guest' : 'user_${user.id}';
     final p = await SharedPreferences.getInstance();
+    if (_storageScope == 'guest') {
+      const legacyKeys = [
+        'student', 'studentId', 'institutionName', 'coachName', 'examGoal',
+        'examGoals', 'targetNote', 'tasks', 'notes', 'coachingHistory',
+        'coachAgenda', 'coachFeedbacks', 'coachAssignments', 'exams', 'topics',
+        'weeklyGoalHours', 'dailyReminderEnabled', 'dailyReminderHour',
+        'dailyReminderMinute', 'focusSessions', 'weekPlan',
+      ];
+      for (final key in legacyKeys) {
+        final scopedKey = _storageKey(key);
+        if (p.containsKey(scopedKey) || !p.containsKey(key)) continue;
+        final value = p.get(key);
+        if (value is String) await p.setString(scopedKey, value);
+        else if (value is int) await p.setInt(scopedKey, value);
+        else if (value is bool) await p.setBool(scopedKey, value);
+        else if (value is double) await p.setDouble(scopedKey, value);
+        else if (value is List<String>) await p.setStringList(scopedKey, value);
+      }
+    }
     if (!mounted) return;
-    final storedStudentId = p.getString('studentId');
+    final storedStudentId = p.getString(_storageKey('studentId'));
     final resolvedStudentId = storedStudentId ??
         'stu_${DateTime.now().microsecondsSinceEpoch}';
     if (storedStudentId == null) {
-      await p.setString('studentId', resolvedStudentId);
+      await p.setString(_storageKey('studentId'), resolvedStudentId);
     }
     if (!mounted) return;
     var needsStableIdMigration = false;
     setState(() {
-      student = p.getString('student') ?? student;
+      student = p.getString(_storageKey('student')) ?? student;
       studentId = resolvedStudentId;
-      institutionName = p.getString('institutionName') ?? institutionName;
-      coachName = p.getString('coachName') ?? coachName;
-      examGoal = p.getString('examGoal') ?? examGoal;
-      final savedExamGoals = p.getString('examGoals');
+      institutionName = p.getString(_storageKey('institutionName')) ?? institutionName;
+      coachName = p.getString(_storageKey('coachName')) ?? coachName;
+      examGoal = p.getString(_storageKey('examGoal')) ?? examGoal;
+      final savedExamGoals = p.getString(_storageKey('examGoals'));
       if (savedExamGoals != null) examGoals = List<String>.from(jsonDecode(savedExamGoals));
       if (examGoals.isEmpty) examGoals = [examGoal];
-      targetNote = p.getString('targetNote') ?? targetNote;
-      final t = p.getString('tasks');
+      targetNote = p.getString(_storageKey('targetNote')) ?? targetNote;
+      final t = p.getString(_storageKey('tasks'));
       if (t != null) tasks = (jsonDecode(t) as List).map((e) => StudyTask.fromJson(e)).toList();
-      final n = p.getString('notes');
+      final n = p.getString(_storageKey('notes'));
       if (n != null) notes = (jsonDecode(n) as List).map((item) {
         if (item is Map) {
           final noteJson = Map<String, dynamic>.from(item);
@@ -522,23 +567,23 @@ class _StudentHomeState extends State<StudentHome> {
         needsStableIdMigration = true;
         return StudentNote(item.toString());
       }).toList();
-      final ch = p.getString('coachingHistory');
+      final ch = p.getString(_storageKey('coachingHistory'));
       if (ch != null) coachingHistory = List<String>.from(jsonDecode(ch));
-      final ca = p.getString('coachAgenda');
+      final ca = p.getString(_storageKey('coachAgenda'));
       if (ca != null) coachAgenda = List<String>.from(jsonDecode(ca));
-      final cf = p.getString('coachFeedbacks');
+      final cf = p.getString(_storageKey('coachFeedbacks'));
       if (cf != null) coachFeedbacks = (jsonDecode(cf) as List).map((e) => CoachFeedback.fromJson(Map<String, dynamic>.from(e))).toList();
-      final cas = p.getString('coachAssignments');
+      final cas = p.getString(_storageKey('coachAssignments'));
       if (cas != null) coachAssignments = (jsonDecode(cas) as List).map((e) => CoachAssignment.fromJson(Map<String, dynamic>.from(e))).toList();
-      final e = p.getString('exams');
+      final e = p.getString(_storageKey('exams'));
       if (e != null) exams = (jsonDecode(e) as List).map((x) => ExamRecord.fromJson(x)).toList();
-      final tp = p.getString('topics');
+      final tp = p.getString(_storageKey('topics'));
       if (tp != null) topics = (jsonDecode(tp) as List).map((x) => TopicProgress.fromJson(x)).toList();
-      weeklyGoalHours = p.getInt('weeklyGoalHours') ?? weeklyGoalHours;
-      dailyReminderEnabled = p.getBool('dailyReminderEnabled') ?? false;
-      dailyReminderHour = (p.getInt('dailyReminderHour') ?? 20).clamp(0, 23).toInt();
-      dailyReminderMinute = (p.getInt('dailyReminderMinute') ?? 0).clamp(0, 59).toInt();
-      final fs = p.getString('focusSessions');
+      weeklyGoalHours = p.getInt(_storageKey('weeklyGoalHours')) ?? weeklyGoalHours;
+      dailyReminderEnabled = p.getBool(_storageKey('dailyReminderEnabled')) ?? false;
+      dailyReminderHour = (p.getInt(_storageKey('dailyReminderHour')) ?? 20).clamp(0, 23).toInt();
+      dailyReminderMinute = (p.getInt(_storageKey('dailyReminderMinute')) ?? 0).clamp(0, 59).toInt();
+      final fs = p.getString(_storageKey('focusSessions'));
       if (fs != null) focusSessions = (jsonDecode(fs) as List).map((x) {
         final sessionJson = Map<String, dynamic>.from(x);
         if ((sessionJson['id'] ?? '').toString().isEmpty) {
@@ -546,7 +591,7 @@ class _StudentHomeState extends State<StudentHome> {
         }
         return FocusSession.fromJson(sessionJson);
       }).toList();
-      final wp = p.getString('weekPlan');
+      final wp = p.getString(_storageKey('weekPlan'));
       if (wp != null) weekPlan = (jsonDecode(wp) as List).map((x) => WeekPlanEntry.fromJson(x)).toList();
       loaded = true;
     });
@@ -556,27 +601,27 @@ class _StudentHomeState extends State<StudentHome> {
   }
   Future<void> _save() async {
     final p = await SharedPreferences.getInstance();
-    await p.setString('student', student);
-    await p.setString('studentId', studentId);
-    await p.setString('institutionName', institutionName);
-    await p.setString('coachName', coachName);
-    await p.setString('examGoal', examGoal);
-    await p.setString('examGoals', jsonEncode(examGoals));
-    await p.setString('targetNote', targetNote);
-    await p.setString('tasks', jsonEncode(tasks.map((e) => e.toJson()).toList()));
-    await p.setString('notes', jsonEncode(notes.map((e) => e.toJson()).toList()));
-    await p.setString('coachingHistory', jsonEncode(coachingHistory));
-    await p.setString('coachAgenda', jsonEncode(coachAgenda));
-    await p.setString('coachFeedbacks', jsonEncode(coachFeedbacks.map((e) => e.toJson()).toList()));
-    await p.setString('coachAssignments', jsonEncode(coachAssignments.map((e) => e.toJson()).toList()));
-    await p.setString('exams', jsonEncode(exams.map((e) => e.toJson()).toList()));
-    await p.setString('topics', jsonEncode(topics.map((e) => e.toJson()).toList()));
-    await p.setInt('weeklyGoalHours', weeklyGoalHours);
-    await p.setBool('dailyReminderEnabled', dailyReminderEnabled);
-    await p.setInt('dailyReminderHour', dailyReminderHour);
-    await p.setInt('dailyReminderMinute', dailyReminderMinute);
-    await p.setString('focusSessions', jsonEncode(focusSessions.map((e) => e.toJson()).toList()));
-    await p.setString('weekPlan', jsonEncode(weekPlan.map((e) => e.toJson()).toList()));
+    await p.setString(_storageKey('student'), student);
+    await p.setString(_storageKey('studentId'), studentId);
+    await p.setString(_storageKey('institutionName'), institutionName);
+    await p.setString(_storageKey('coachName'), coachName);
+    await p.setString(_storageKey('examGoal'), examGoal);
+    await p.setString(_storageKey('examGoals'), jsonEncode(examGoals));
+    await p.setString(_storageKey('targetNote'), targetNote);
+    await p.setString(_storageKey('tasks'), jsonEncode(tasks.map((e) => e.toJson()).toList()));
+    await p.setString(_storageKey('notes'), jsonEncode(notes.map((e) => e.toJson()).toList()));
+    await p.setString(_storageKey('coachingHistory'), jsonEncode(coachingHistory));
+    await p.setString(_storageKey('coachAgenda'), jsonEncode(coachAgenda));
+    await p.setString(_storageKey('coachFeedbacks'), jsonEncode(coachFeedbacks.map((e) => e.toJson()).toList()));
+    await p.setString(_storageKey('coachAssignments'), jsonEncode(coachAssignments.map((e) => e.toJson()).toList()));
+    await p.setString(_storageKey('exams'), jsonEncode(exams.map((e) => e.toJson()).toList()));
+    await p.setString(_storageKey('topics'), jsonEncode(topics.map((e) => e.toJson()).toList()));
+    await p.setInt(_storageKey('weeklyGoalHours'), weeklyGoalHours);
+    await p.setBool(_storageKey('dailyReminderEnabled'), dailyReminderEnabled);
+    await p.setInt(_storageKey('dailyReminderHour'), dailyReminderHour);
+    await p.setInt(_storageKey('dailyReminderMinute'), dailyReminderMinute);
+    await p.setString(_storageKey('focusSessions'), jsonEncode(focusSessions.map((e) => e.toJson()).toList()));
+    await p.setString(_storageKey('weekPlan'), jsonEncode(weekPlan.map((e) => e.toJson()).toList()));
   }
   int get completed => tasks.where((e) => e.done).length;
   int get minutes => tasks.where((e) => e.done).fold(0, (s, e) => s + e.minutes);
@@ -2295,6 +2340,7 @@ class _StudentHomeState extends State<StudentHome> {
 
   Future<void> _syncProfileToCloud() async {
     if (!supabaseConfigured) return;
+    await _activateAccountStorage();
     final client = Supabase.instance.client;
     final user = client.auth.currentUser;
     if (user == null) return;
