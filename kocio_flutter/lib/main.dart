@@ -2132,38 +2132,114 @@ class _StudentHomeState extends State<StudentHome> {
   }
 
 
+  Future<void> _showGuardianConnections() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) return;
+    try {
+      final consents = await client.from('guardian_student_consents')
+          .select('parent_user_id,created_at')
+          .eq('student_user_id', user.id)
+          .eq('status', 'active');
+      final parentIds = (consents as List).map((row) => row['parent_user_id'].toString()).toList();
+      final profiles = parentIds.isEmpty ? <dynamic>[] :
+          await client.from('profiles').select('id,display_name').inFilter('id', parentIds);
+      final names = {for (final p in profiles) p['id'].toString(): (p['display_name'] ?? 'Veli').toString()};
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Veli bağlantılarım'),
+          content: SizedBox(
+            width: 420,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Bağlantı verdiğin veliler burada görünür. Erişimi istediğin zaman iptal edebilirsin.'),
+              const SizedBox(height: 10),
+              if (parentIds.isEmpty) const Text('Henüz onaylı veli bağlantın yok.', style: TextStyle(color: Colors.blueGrey)),
+              ...parentIds.map((parentId) => ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const CircleAvatar(child: Icon(Icons.family_restroom)),
+                title: Text(names[parentId] ?? 'Veli hesabı'),
+                trailing: IconButton(
+                  tooltip: 'Erişimi iptal et',
+                  icon: const Icon(Icons.link_off, color: Colors.redAccent),
+                  onPressed: () async {
+                    final confirmed = await showDialog<bool>(
+                      context: dialogContext,
+                      builder: (confirmContext) => AlertDialog(
+                        title: const Text('Veli erişimini iptal et?'),
+                        content: const Text('Bu veli artık öğrenci bilgilerine erişemez.'),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(confirmContext, false), child: const Text('Vazgeç')),
+                          FilledButton(onPressed: () => Navigator.pop(confirmContext, true), child: const Text('Erişimi iptal et')),
+                        ],
+                      ),
+                    );
+                    if (confirmed != true) return;
+                    try {
+                      await client.rpc('revoke_guardian_student_consent', params: {'p_parent_user_id': parentId});
+                      if (!dialogContext.mounted) return;
+                      Navigator.pop(dialogContext);
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Veli erişimi iptal edildi.')));
+                      await _showGuardianConnections();
+                    } on PostgrestException catch (e) {
+                      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erişim iptal edilemedi: ${e.message}')));
+                    }
+                  },
+                ),
+              )),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Kapat')),
+            FilledButton.icon(
+              onPressed: () async {
+                try {
+                  final code = await client.rpc('create_guardian_link_invite');
+                  if (!dialogContext.mounted) return;
+                  Navigator.pop(dialogContext);
+                  await showDialog<void>(
+                    context: context,
+                    builder: (codeContext) => AlertDialog(
+                      title: const Text('Veli davet kodun hazır'),
+                      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Text('Kodu veli hesabında kullanmasını istediğin kişiyle paylaş. Onay verilmeden bilgiler paylaşılmaz.'),
+                        const SizedBox(height: 14),
+                        SelectableText(code.toString(), style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900, letterSpacing: 2, color: navy)),
+                        const SizedBox(height: 8),
+                        const Text('Kod 7 gün geçerlidir ve tek kullanımlıktır.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+                      ]),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(codeContext), child: const Text('Kapat')),
+                        FilledButton.icon(onPressed: () {
+                          Clipboard.setData(ClipboardData(text: code.toString()));
+                          Navigator.pop(codeContext);
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Davet kodu kopyalandı.')));
+                        }, icon: const Icon(Icons.copy), label: const Text('Kodu kopyala')),
+                      ],
+                    ),
+                  );
+                } on PostgrestException catch (e) {
+                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Davet oluşturulamadı: ${e.message}')));
+                }
+              },
+              icon: const Icon(Icons.add_link),
+              label: const Text('Veli davet et'),
+            ),
+          ],
+        ),
+      );
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Veli bağlantıları alınamadı: ${e.message}')));
+    }
+  }
+
   Future<void> _manageGuardianLink() async {
     final client = supabaseConfigured ? Supabase.instance.client : null;
     final user = client?.auth.currentUser;
     if (client == null || user == null) return;
     if (widget.initialRole == 'student') {
-      try {
-        final code = await client.rpc('create_guardian_link_invite');
-        if (!mounted) return;
-        await showDialog<void>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('Veli davet kodun hazır'),
-            content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Bu kodu veli hesabında kullanmasını istediğin kişiyle paylaş. Onay verilmeden öğrenci bilgilerin paylaşılmaz.'),
-              const SizedBox(height: 14),
-              SelectableText(code.toString(), style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900, letterSpacing: 2, color: navy)),
-              const SizedBox(height: 8),
-              const Text('Kod 7 gün geçerlidir ve tek kullanımlıktır.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
-            ]),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Kapat')),
-              FilledButton.icon(onPressed: () {
-                Clipboard.setData(ClipboardData(text: code.toString()));
-                Navigator.pop(dialogContext);
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Davet kodu kopyalandı.')));
-              }, icon: const Icon(Icons.copy), label: const Text('Kodu kopyala')),
-            ],
-          ),
-        );
-      } on PostgrestException catch (e) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Davet oluşturulamadı: ${e.message}')));
-      }
+      await _showGuardianConnections();
       return;
     }
     if (widget.initialRole == 'parent') {
