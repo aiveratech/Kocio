@@ -1816,7 +1816,7 @@ class _StudentHomeState extends State<StudentHome> {
                 const Icon(Icons.verified_outlined, color: Colors.teal, size: 17),
                 const SizedBox(width: 7),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('VERİ KAYNAĞI', style: TextStyle(color: Colors.teal, fontSize: 10, fontWeight: FontWeight.w900)),
+                  const Text('RESMÎ KAYNAK BİLGİSİ', style: TextStyle(color: Colors.teal, fontSize: 10, fontWeight: FontWeight.w900)),
                   Text(sourceTitle, style: const TextStyle(color: navy, fontSize: 11, fontWeight: FontWeight.w700)),
                   if (sourceUrl.isNotEmpty) SelectableText(sourceUrl, style: const TextStyle(color: blue, fontSize: 10)),
                 ])),
