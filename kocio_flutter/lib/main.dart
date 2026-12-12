@@ -269,16 +269,32 @@ class KocioEntryGate extends StatefulWidget {
 }
 class _KocioEntryGateState extends State<KocioEntryGate> {
   StreamSubscription<AuthState>? subscription;
-  bool signedIn = supabaseConfigured && Supabase.instance.client.auth.currentSession != null;
+  bool resolving = true;
+  String? activeRole;
+  Future<void> _resolveSession() async {
+    final user = supabaseConfigured ? Supabase.instance.client.auth.currentUser : null;
+    if (user == null) {
+      if (mounted) setState(() { activeRole = null; resolving = false; });
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final role = prefs.getString('kocio.loginRole.${user.id}') ?? 'student';
+    if (mounted) setState(() { activeRole = role; resolving = false; });
+  }
   @override
   void initState() {
     super.initState();
-    if (supabaseConfigured) subscription = Supabase.instance.client.auth.onAuthStateChange.listen((s) { if (mounted) setState(() => signedIn = s.session != null); });
+    _resolveSession();
+    if (supabaseConfigured) subscription = Supabase.instance.client.auth.onAuthStateChange.listen((_) => _resolveSession());
   }
   @override
   void dispose() { subscription?.cancel(); super.dispose(); }
   @override
-  Widget build(BuildContext context) => signedIn ? const StudentHome() : const KocioLoginScreen();
+  Widget build(BuildContext context) {
+    if (resolving) return const Scaffold(backgroundColor: navy, body: Center(child: CircularProgressIndicator(color: Colors.white)));
+    final role = activeRole;
+    return role == null ? const KocioLoginScreen() : StudentHome(initialRole: role);
+  }
 }
 
 class KocioLoginScreen extends StatefulWidget {
@@ -310,6 +326,11 @@ class _KocioLoginScreenState extends State<KocioLoginScreen> {
     setState(() { busy = true; error = null; info = null; });
     try {
       final auth = Supabase.instance.client.auth;
+      final prefs = await SharedPreferences.getInstance();
+      if (!registering) {
+        // Persist the explicitly selected role per user before auth changes trigger routing.
+        await prefs.setString('kocio.loginRole.pending', role);
+      }
       if (registering) {
         final result = await auth.signUp(email: email.text.trim(), password: password.text,
           data: {'display_name': name.text.trim(), 'requested_role': role},
@@ -320,6 +341,10 @@ class _KocioLoginScreenState extends State<KocioLoginScreen> {
       } else {
         final result = await auth.signInWithPassword(email: email.text.trim(), password: password.text);
         final user = result.user;
+        if (user != null) {
+          await prefs.setString('kocio.loginRole.${user.id}', role);
+          await prefs.remove('kocio.loginRole.pending');
+        }
         if (user == null) throw const AuthException('Hesap bilgisi doğrulanamadı.');
         if (role != 'student') {
           final rows = await Supabase.instance.client.from('memberships').select('id')
@@ -570,7 +595,8 @@ class _AccountAccessDialogState extends State<AccountAccessDialog> {
   }
 }
 class StudentHome extends StatefulWidget {
-  const StudentHome({super.key});
+  const StudentHome({super.key, this.initialRole = 'student'});
+  final String initialRole;
   @override
   State<StudentHome> createState() => _StudentHomeState();
 }
@@ -578,7 +604,7 @@ class StudentHome extends StatefulWidget {
 class _StudentHomeState extends State<StudentHome> {
   String _storageScope = 'guest';
   String _storageKey(String key) => 'kocio.$_storageScope.$key';
-  int tab = 0;
+  int tab = 0;\n  bool _parentReportOpened = false;
   String student = 'Demo Öğrenci';
   String studentId = '';
   String institutionName = '';
@@ -640,7 +666,7 @@ class _StudentHomeState extends State<StudentHome> {
   List<Map<String, dynamic>> institutionAssignments = [];
 
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {\n    super.initState();\n    tab = widget.initialRole == 'coach' ? 3 : widget.initialRole == 'institution_admin' ? 7 : 0;\n    _load();\n  }
 
   void _resetAccountData() {
     student = 'Demo Öğrenci';
@@ -790,6 +816,12 @@ class _StudentHomeState extends State<StudentHome> {
       final wp = p.getString(_storageKey('weekPlan'));
       if (wp != null) weekPlan = (jsonDecode(wp) as List).map((x) => WeekPlanEntry.fromJson(x)).toList();
       loaded = true;
+      if (widget.initialRole == 'parent' && !_parentReportOpened) {
+        _parentReportOpened = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _openParentReports();
+        });
+      }
     });
     // Persist generated IDs for legacy records once so they remain stable
     // across restarts and cannot create duplicate cloud rows on each sync.
