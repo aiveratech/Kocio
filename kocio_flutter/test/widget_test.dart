@@ -13,7 +13,7 @@ void main() {
   });
 
   testWidgets('KOCIO rol seçmeli giriş ekranını gösterir', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: StudentHome()));
+    await tester.pumpWidget(const KocioApp());
     await tester.pumpAndSettle();
 
     expect(find.text('AI EĞİTİM KOÇU'), findsOneWidget);
