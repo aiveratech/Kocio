@@ -360,6 +360,7 @@ class _StudentHomeState extends State<StudentHome> {
       await p.setString('studentId', resolvedStudentId);
     }
     if (!mounted) return;
+    var needsStableIdMigration = false;
     setState(() {
       student = p.getString('student') ?? student;
       studentId = resolvedStudentId;
@@ -371,7 +372,14 @@ class _StudentHomeState extends State<StudentHome> {
       if (t != null) tasks = (jsonDecode(t) as List).map((e) => StudyTask.fromJson(e)).toList();
       final n = p.getString('notes');
       if (n != null) notes = (jsonDecode(n) as List).map((item) {
-        if (item is Map) return StudentNote.fromJson(Map<String, dynamic>.from(item));
+        if (item is Map) {
+          final noteJson = Map<String, dynamic>.from(item);
+          if ((noteJson['id'] ?? '').toString().isEmpty) {
+            needsStableIdMigration = true;
+          }
+          return StudentNote.fromJson(noteJson);
+        }
+        needsStableIdMigration = true;
         return StudentNote(item.toString());
       }).toList();
       final ch = p.getString('coachingHistory');
@@ -388,11 +396,20 @@ class _StudentHomeState extends State<StudentHome> {
       if (tp != null) topics = (jsonDecode(tp) as List).map((x) => TopicProgress.fromJson(x)).toList();
       weeklyGoalHours = p.getInt('weeklyGoalHours') ?? weeklyGoalHours;
       final fs = p.getString('focusSessions');
-      if (fs != null) focusSessions = (jsonDecode(fs) as List).map((x) => FocusSession.fromJson(x)).toList();
+      if (fs != null) focusSessions = (jsonDecode(fs) as List).map((x) {
+        final sessionJson = Map<String, dynamic>.from(x);
+        if ((sessionJson['id'] ?? '').toString().isEmpty) {
+          needsStableIdMigration = true;
+        }
+        return FocusSession.fromJson(sessionJson);
+      }).toList();
       final wp = p.getString('weekPlan');
       if (wp != null) weekPlan = (jsonDecode(wp) as List).map((x) => WeekPlanEntry.fromJson(x)).toList();
       loaded = true;
     });
+    // Persist generated IDs for legacy records once so they remain stable
+    // across restarts and cannot create duplicate cloud rows on each sync.
+    if (needsStableIdMigration) await _save();
   }
   Future<void> _save() async {
     final p = await SharedPreferences.getInstance();
