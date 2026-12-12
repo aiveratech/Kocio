@@ -1301,6 +1301,7 @@ class _StudentHomeState extends State<StudentHome> {
   List<Map<String, dynamic>> institutionStudents = [];
   List<Map<String, dynamic>> institutionParents = [];
   List<Map<String, dynamic>> institutionAssignments = [];
+  List<Map<String, dynamic>> institutionInvites = [];
 
   @override
   void initState() {
@@ -1844,6 +1845,7 @@ class _StudentHomeState extends State<StudentHome> {
       final assignments = await client.from('coach_students')
           .select('id,coach_user_id,student_user_id,status,assigned_at')
           .eq('institution_id', institutionId).eq('status', 'active');
+      final inviteRows = await client.rpc('get_institution_invites', params: {'p_institution_id': institutionId});
       if (mounted) setState(() {
         adminInstitutionId = institutionId;
         adminInstitutionName = (institutionRows as List).isEmpty ? 'Kurum' : institutionRows.first['name'] as String;
@@ -1851,6 +1853,7 @@ class _StudentHomeState extends State<StudentHome> {
         institutionStudents = students;
         institutionParents = parents;
         institutionAssignments = List<Map<String, dynamic>>.from(assignments);
+        institutionInvites = List<Map<String, dynamic>>.from(inviteRows as List);
         institutionError = null;
       });
     } on PostgrestException catch (e) {
@@ -1891,9 +1894,11 @@ class _StudentHomeState extends State<StudentHome> {
           TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç')),
           FilledButton(onPressed: () async {
             try {
-              final code = await Supabase.instance.client.rpc('create_institution_invite', params: {'p_role': role});
+              if (adminInstitutionId == null) throw Exception('Önce kurum verilerini yükle.');
+              final code = await Supabase.instance.client.rpc('create_institution_invite_for_workspace', params: {'p_institution_id': adminInstitutionId, 'p_role': role});
               if (!dialogContext.mounted) return;
               Navigator.pop(dialogContext);
+              await _loadInstitutionAdminData();
               await showDialog<void>(context: context, builder: (codeContext) => AlertDialog(
                 title: const Text('Davet kodun hazır'),
                 content: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -1917,6 +1922,34 @@ class _StudentHomeState extends State<StudentHome> {
         ],
       )),
     );
+  }
+
+
+  Future<void> _revokeInstitutionInvite(Map<String, dynamic> invite) async {
+    final institutionId = adminInstitutionId;
+    if (institutionId == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Daveti iptal et?'),
+        content: const Text('Bu kod artık kullanılamayacak. İşlem geri alınamaz.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('İptal et')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await Supabase.instance.client.rpc('revoke_institution_invite', params: {
+        'p_institution_id': institutionId,
+        'p_invite_id': invite['id'],
+      });
+      await _loadInstitutionAdminData();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Davet iptal edildi.')));
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Davet iptal edilemedi: ${e.message}')));
+    }
   }
 
   Future<void> _redeemInstitutionInvite() async {
@@ -2937,6 +2970,31 @@ class _StudentHomeState extends State<StudentHome> {
               icon: const Icon(Icons.key_outlined),
               label: const Text('Üye davet kodu oluştur'),
             )),
+            const SizedBox(height: 8),
+
+            const SizedBox(height: 14),
+            const Text('Son davetler', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
+            if (institutionInvites.isEmpty)
+              const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Henüz oluşturulmuş davet yok.', style: TextStyle(color: Colors.blueGrey)))
+            else
+              ...institutionInvites.take(8).map((invite) {
+                final roleLabels = {'student': 'Öğrenci', 'coach': 'Koç', 'parent': 'Veli'};
+                final statusLabels = {'active': 'Aktif', 'redeemed': 'Kullanıldı', 'expired': 'Süresi doldu', 'revoked': 'İptal edildi'};
+                final status = invite['status']?.toString() ?? 'active';
+                final createdAt = DateTime.tryParse(invite['created_at']?.toString() ?? '')?.toLocal();
+                final canRevoke = status == 'active';
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.vpn_key_outlined, color: blue),
+                  title: Text('${roleLabels[invite['role']] ?? invite['role']} daveti'),
+                  subtitle: Text('${statusLabels[status] ?? status} • ${createdAt == null ? 'Tarih yok' : '${createdAt.day}.${createdAt.month}.${createdAt.year}'}'),
+                  trailing: canRevoke ? IconButton(
+                    tooltip: 'Daveti iptal et',
+                    icon: const Icon(Icons.block_outlined, color: Colors.redAccent),
+                    onPressed: () => _revokeInstitutionInvite(invite),
+                  ) : null,
+                );
+              }),
             const SizedBox(height: 8),
             SizedBox(width: double.infinity, child: OutlinedButton.icon(
               onPressed: _assignGuardianStudent,
