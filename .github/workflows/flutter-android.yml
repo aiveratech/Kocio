@@ -30,53 +30,58 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          nl = chr(10)
           gradle = Path('android/app/build.gradle.kts')
           s = gradle.read_text()
+          compile = nl.join([
+              '    compileOptions {',
+              '        sourceCompatibility = JavaVersion.VERSION_11',
+              '        targetCompatibility = JavaVersion.VERSION_11',
+              '    }',
+              ''
+          ])
+          desugar_compile = nl.join([
+              '    compileOptions {',
+              '        sourceCompatibility = JavaVersion.VERSION_11',
+              '        targetCompatibility = JavaVersion.VERSION_11',
+              '        isCoreLibraryDesugaringEnabled = true',
+              '    }',
+              ''
+          ])
           if 'isCoreLibraryDesugaringEnabled' not in s:
-              compile = '''    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
-    }
-'''
-              desugar_compile = '''    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
-        isCoreLibraryDesugaringEnabled = true
-    }
-'''
               if compile in s:
                   s = s.replace(compile, desugar_compile, 1)
               else:
-                  s = s.replace('    defaultConfig {', desugar_compile + '\n    defaultConfig {', 1)
+                  s = s.replace('    defaultConfig {', desugar_compile + nl + '    defaultConfig {', 1)
           if 'desugar_jdk_libs' not in s:
-              s = s.replace('dependencies {', 'dependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")', 1)
+              s = s.replace('dependencies {', 'dependencies {' + nl + '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")', 1)
           if 'isCoreLibraryDesugaringEnabled = true' not in s:
-              raise SystemExit('Core library desugaring flag was not applied to app/build.gradle.kts')
+              raise SystemExit('Core library desugaring flag was not applied')
           if 'coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' not in s:
-              raise SystemExit('Desugaring dependency was not applied to app/build.gradle.kts')
+              raise SystemExit('Desugaring dependency was not applied')
           gradle.write_text(s)
-          print('Verified Android desugaring configuration:')
-          print(s)
-
-          p = Path('android/app/src/main/AndroidManifest.xml')
-          s = p.read_text()
-          nl = chr(10)
+          print('Verified Android desugaring configuration')
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          s = manifest.read_text()
           root = '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
           if 'android.permission.INTERNET' not in s:
               s = s.replace(root, root + nl + '    <uses-permission android:name="android.permission.INTERNET" />', 1)
           if 'android.permission.POST_NOTIFICATIONS' not in s:
               s = s.replace(root, root + nl + '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />', 1)
           main = '            <intent-filter>' + nl + '                <action android:name="android.intent.action.MAIN"/>'
-          deeplink = ('            <intent-filter>' + nl
-              + '                <action android:name="android.intent.action.VIEW" />' + nl
-              + '                <category android:name="android.intent.category.DEFAULT" />' + nl
-              + '                <category android:name="android.intent.category.BROWSABLE" />' + nl
-              + '                <data android:scheme="com.kocio.app" android:host="login-callback" />' + nl
-              + '            </intent-filter>' + nl)
+          deeplink = nl.join([
+              '            <intent-filter>',
+              '                <action android:name="android.intent.action.VIEW" />',
+              '                <category android:name="android.intent.category.DEFAULT" />',
+              '                <category android:name="android.intent.category.BROWSABLE" />',
+              '                <data android:scheme="com.kocio.app" android:host="login-callback" />',
+              '            </intent-filter>',
+              ''
+          ])
           if 'android:scheme="com.kocio.app"' not in s:
               s = s.replace(main, deeplink + main, 1)
-          p.write_text(s)
-          print(s)
+          manifest.write_text(s)
+          print('Configured Android permissions and auth deep link')
           PY
       - name: Install packages
         working-directory: build_app
