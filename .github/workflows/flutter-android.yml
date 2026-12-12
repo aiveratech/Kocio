@@ -50,7 +50,13 @@ jobs:
                   s = s.replace('    defaultConfig {', desugar_compile + '\n    defaultConfig {', 1)
           if 'desugar_jdk_libs' not in s:
               s = s.replace('dependencies {', 'dependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")', 1)
+          if 'isCoreLibraryDesugaringEnabled = true' not in s:
+              raise SystemExit('Core library desugaring flag was not applied to app/build.gradle.kts')
+          if 'coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' not in s:
+              raise SystemExit('Desugaring dependency was not applied to app/build.gradle.kts')
           gradle.write_text(s)
+          print('Verified Android desugaring configuration:')
+          print(s)
 
           p = Path('android/app/src/main/AndroidManifest.xml')
           s = p.read_text()
