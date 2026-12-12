@@ -2208,12 +2208,40 @@ class _StudentHomeState extends State<StudentHome> {
           .eq('status', 'active')
           .limit(1);
       if ((parentMembership as List).isEmpty) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Bu hesap öğrenci hesabı. Veli raporları için ayrı bir veli hesabı ve kurum eşleştirmesi gerekir.'),
-            duration: Duration(seconds: 4),
+        final consents = await client.from('guardian_student_consents')
+            .select('student_user_id,created_at')
+            .eq('parent_user_id', user.id)
+            .eq('status', 'active');
+        final studentIds = (consents as List)
+            .map((row) => row['student_user_id'].toString()).toList();
+        if (studentIds.isEmpty) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Henüz öğrenci bağlantın yok. Öğrencinin oluşturduğu davet kodunu gir.'),
           ));
+          return;
         }
+        final profiles = await client.from('profiles')
+            .select('id,display_name,exam_goal,target_note')
+            .inFilter('id', studentIds);
+        if (!mounted) return;
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Veli paneli · Bağlı öğrenciler'),
+            content: SizedBox(
+              width: 420,
+              child: ListView(
+                shrinkWrap: true,
+                children: (profiles as List).map((profile) => ListTile(
+                  leading: const CircleAvatar(child: Icon(Icons.school_outlined)),
+                  title: Text((profile['display_name'] ?? 'Öğrenci').toString()),
+                  subtitle: Text('Hedef: ${profile['exam_goal'] ?? 'Belirtilmedi'}\\n${profile['target_note'] ?? ''}'),
+                )).toList(),
+              ),
+            ),
+            actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Kapat'))],
+          ),
+        );
         return;
       }
       final response = await client.rpc('get_guardian_student_reports');
