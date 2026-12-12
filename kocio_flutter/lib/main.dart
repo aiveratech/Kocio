@@ -1309,10 +1309,10 @@ class _StudentHomeState extends State<StudentHome> {
               const SizedBox(height: 8),
               const Text('Aktif öğrenci-koç eşleşmeleri', style: TextStyle(fontWeight: FontWeight.w800)),
               ...institutionAssignments.map((assignment) {
-                final coach = institutionCoaches.where((row) => row['id'] == assignment['coach_user_id']).firstOrNull;
-                final studentRow = institutionStudents.where((row) => row['id'] == assignment['student_user_id']).firstOrNull;
-                final coachName = coach?['display_name'] as String? ?? 'Koç';
-                final studentName = studentRow?['display_name'] as String? ?? 'Öğrenci';
+                final coachMatches = institutionCoaches.where((row) => row['id'] == assignment['coach_user_id']).toList();
+                final studentMatches = institutionStudents.where((row) => row['id'] == assignment['student_user_id']).toList();
+                final coachName = coachMatches.isEmpty ? 'Koç' : (coachMatches.first['display_name'] as String? ?? 'Koç');
+                final studentName = studentMatches.isEmpty ? 'Öğrenci' : (studentMatches.first['display_name'] as String? ?? 'Öğrenci');
                 return ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.link, color: blue),
