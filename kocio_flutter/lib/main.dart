@@ -1584,6 +1584,46 @@ class _StudentHomeState extends State<StudentHome> {
     OutlinedButton.icon(onPressed: _addTask, icon: const Icon(Icons.add), label: const Text('Görev ekle')),
   ]);
 
+  Future<void> _syncStudentExamProfilesToCloud() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (!supabaseConfigured || user == null) return;
+    final catalogRows = await client.from('exam_catalog')
+        .select('id,code,name').eq('is_active', true);
+    final catalog = List<Map<String, dynamic>>.from(catalogRows);
+    final selected = examGoals.toSet()..add(examGoal);
+    final aliases = <String, String>{
+      'KPSS': 'KPSS_LISANS',
+      'KPSS LİSANS': 'KPSS_LISANS',
+      'AGS': 'AGS',
+      'ÖABT': 'OABT',
+      'İOKBS': 'IOKBS',
+      'YÖKDİL': 'YOKDIL',
+    };
+    final rows = <Map<String, dynamic>>[];
+    for (final value in selected) {
+      final normalized = value.trim().toLowerCase();
+      final code = aliases[value.trim().toUpperCase()] ?? value.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]+'), '_');
+      final matches = catalog.where((row) =>
+        (row['code'] as String).toUpperCase() == code ||
+        (row['name'] as String).trim().toLowerCase() == normalized
+      ).toList();
+      if (matches.isNotEmpty) {
+        rows.add({
+          'student_user_id': user.id,
+          'exam_id': matches.first['id'],
+          'is_primary': value == examGoal,
+        });
+      }
+    }
+    if (rows.isNotEmpty) {
+      await client.from('student_exam_profiles').upsert(
+        rows,
+        onConflict: 'student_user_id,exam_id',
+      );
+    }
+  }
+
   Future<void> _syncProfileToCloud() async {
     if (!supabaseConfigured) return;
     final client = Supabase.instance.client;
@@ -1609,6 +1649,7 @@ class _StudentHomeState extends State<StudentHome> {
         'exam_goal': examGoal,
         'target_note': targetNote,
       }).eq('id', user.id);
+      await _syncStudentExamProfilesToCloud();
       await _restoreCloudLearningData();
       await _save();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profil, deneme sonuçları ve konu ilerlemen KOCIO hesabıyla eşitlendi.')));
