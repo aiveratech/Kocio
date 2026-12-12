@@ -271,14 +271,24 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
   StreamSubscription<AuthState>? subscription;
   bool resolving = true;
   bool recoveryMode = false;
+  bool isPlatformOwner = false;
   String? activeRole;
   Future<void> _resolveSession() async {
     final user = supabaseConfigured ? Supabase.instance.client.auth.currentUser : null;
     if (user == null) {
-      if (mounted) setState(() { activeRole = null; resolving = false; });
+      if (mounted) setState(() { activeRole = null; isPlatformOwner = false; resolving = false; });
       return;
     }
     try {
+      // Platform-level authority is checked independently from institution memberships.
+      final platformAdmin = await Supabase.instance.client
+          .from('platform_admins')
+          .select('admin_role')
+          .eq('user_id', user.id)
+          .eq('status', 'active')
+          .maybeSingle();
+      final isOwner = platformAdmin != null &&
+          const ['owner', 'super_admin'].contains(platformAdmin['admin_role']?.toString());
       final rows = await Supabase.instance.client.from('memberships')
           .select('role').eq('user_id', user.id).eq('status', 'active');
       final roles = (rows as List)
@@ -288,12 +298,14 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
       const priority = ['institution_admin', 'coach', 'parent', 'student'];
       roles.sort((a, b) => priority.indexOf(a).compareTo(priority.indexOf(b)));
       String? resolvedRole = roles.isNotEmpty ? roles.first : null;
-      // Never infer a role from profile existence. A profile is not an authorization grant.
-      // Accounts without an active institution membership must complete an invite flow.
       if (resolvedRole == null) resolvedRole = 'unassigned';
-      if (mounted) setState(() { activeRole = resolvedRole; resolving = false; });
+      if (mounted) setState(() {
+        isPlatformOwner = isOwner;
+        activeRole = resolvedRole;
+        resolving = false;
+      });
     } catch (_) {
-      if (mounted) setState(() { activeRole = null; resolving = false; });
+      if (mounted) setState(() { activeRole = null; isPlatformOwner = false; resolving = false; });
     }
   }
   void _handleAuthState(AuthState state) {
@@ -320,9 +332,90 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
     });
     final role = activeRole;
     if (role == null) return const KocioLoginScreen();
+    if (isPlatformOwner) return const KocioPlatformAdminHome();
     if (role == 'unassigned') return const KocioUnassignedScreen();
     return StudentHome(initialRole: role);
   }
+}
+
+class KocioPlatformAdminHome extends StatelessWidget {
+  const KocioPlatformAdminHome({super.key});
+
+  Future<void> _signOut(BuildContext context) async {
+    await Supabase.instance.client.auth.signOut();
+  }
+
+  Widget _adminTile(IconData icon, String title, String subtitle) => Card(
+    child: ListTile(
+      leading: CircleAvatar(
+        backgroundColor: blue.withValues(alpha: .10),
+        child: Icon(icon, color: blue),
+      ),
+      title: Text(title, style: const TextStyle(color: navy, fontWeight: FontWeight.w800)),
+      subtitle: Text(subtitle),
+      trailing: const Icon(Icons.chevron_right),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xFFF4F7FB),
+    appBar: AppBar(
+      backgroundColor: navy,
+      foregroundColor: Colors.white,
+      title: const Text('KOCIO Sistem Yönetimi'),
+      actions: [
+        IconButton(
+          tooltip: 'Güvenli çıkış',
+          onPressed: () => _signOut(context),
+          icon: const Icon(Icons.logout),
+        ),
+      ],
+    ),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          color: navy,
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Row(children: [
+              const CircleAvatar(
+                radius: 27,
+                backgroundColor: Colors.white,
+                child: Icon(Icons.admin_panel_settings, color: navy, size: 30),
+              ),
+              const SizedBox(width: 14),
+              const Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('KOCIO PLATFORM', style: TextStyle(color: Color(0xFFB9CBE5), fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+                  SizedBox(height: 4),
+                  Text('Sistem Sahibi', style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
+                  SizedBox(height: 3),
+                  Text('Tam platform yetkisi', style: TextStyle(color: Color(0xFFD8E3F2))),
+                ],
+              )),
+              const Icon(Icons.verified_user, color: Color(0xFF7DD3A7), size: 25),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Text('YÖNETİM MERKEZİ', style: TextStyle(color: navy, fontWeight: FontWeight.w900, letterSpacing: .8)),
+        const SizedBox(height: 8),
+        _adminTile(Icons.apartment, 'Kurumlar', 'Kurum kayıtları, onay ve erişim yönetimi'),
+        _adminTile(Icons.groups_2_outlined, 'Kullanıcılar', 'Öğrenci, koç, veli ve yönetici hesapları'),
+        _adminTile(Icons.workspace_premium_outlined, 'Koçlar', 'Bağımsız koçlar ve kurum koçları'),
+        _adminTile(Icons.payments_outlined, 'Abonelikler ve paketler', 'Paket yapısı ve ödeme yönetimi'),
+        _adminTile(Icons.auto_awesome, 'KOCIO AI', 'Yapay zekâ servisleri ve kullanım denetimi'),
+        _adminTile(Icons.menu_book_outlined, 'Sınav ve içerik yönetimi', 'Sınav katalogları ve eğitim içerikleri'),
+        _adminTile(Icons.support_agent, 'Destek merkezi', 'Destek talepleri ve kullanıcı bildirimleri'),
+        _adminTile(Icons.security, 'Güvenlik ve işlem kayıtları', 'Yönetici işlemleri ve denetim izi'),
+        const SizedBox(height: 12),
+        const Text('Yönetim modülleri kademeli olarak etkinleştirilecektir. Bu ekranda henüz bağlanmamış modüller işlem yapmaz.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+      ],
+    ),
+  );
 }
 
 class KocioUnassignedScreen extends StatefulWidget {
