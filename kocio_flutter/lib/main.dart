@@ -325,11 +325,37 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
   }
 }
 
-class KocioUnassignedScreen extends StatelessWidget {
+class KocioUnassignedScreen extends StatefulWidget {
   const KocioUnassignedScreen({super.key});
-  Future<void> _signOut(BuildContext context) async {
-    await Supabase.instance.client.auth.signOut();
+  @override
+  State<KocioUnassignedScreen> createState() => _KocioUnassignedScreenState();
+}
+class _KocioUnassignedScreenState extends State<KocioUnassignedScreen> {
+  final code = TextEditingController();
+  bool busy = false;
+  String? message;
+  @override
+  void dispose() { code.dispose(); super.dispose(); }
+  Future<void> _join() async {
+    if (code.text.trim().isEmpty) {
+      setState(() => message = 'Kurum davet kodunu gir.');
+      return;
+    }
+    setState(() { busy = true; message = null; });
+    try {
+      await Supabase.instance.client.rpc('redeem_institution_invite', params: {'p_code': code.text.trim()});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kurum üyeliğin etkinleştirildi. Panelin açılıyor.')));
+      await Supabase.instance.client.auth.refreshSession();
+    } on PostgrestException catch (e) {
+      if (mounted) setState(() => message = e.message);
+    } catch (_) {
+      if (mounted) setState(() => message = 'Davet kodu doğrulanamadı. Tekrar dene.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
+  Future<void> _signOut() async { await Supabase.instance.client.auth.signOut(); }
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: navy,
@@ -342,9 +368,13 @@ class KocioUnassignedScreen extends StatelessWidget {
             const SizedBox(height: 16),
             const Text('Hesabın henüz bir role bağlanmadı', textAlign: TextAlign.center, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: navy)),
             const SizedBox(height: 10),
-            const Text('Güvenliğin için öğrenci, koç, veli veya kurum yöneticisi paneli açılmadı. Kurumundan sana uygun davet kodunu alıp katılım işlemini tamamlamalısın.', textAlign: TextAlign.center),
+            const Text('Güvenliğin için hiçbir panel açılmadı. Kurumundan öğrenci, koç veya veli rolüne uygun davet kodunu alıp aşağıya gir.', textAlign: TextAlign.center),
             const SizedBox(height: 18),
-            FilledButton.icon(onPressed: () => _signOut(context), icon: const Icon(Icons.logout), label: const Text('Oturumu kapat')),
+            TextField(controller: code, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Kurum davet kodu', border: OutlineInputBorder())),
+            const SizedBox(height: 10),
+            if (message != null) Text(message!, style: const TextStyle(color: Colors.red)),
+            FilledButton.icon(onPressed: busy ? null : _join, icon: busy ? const SizedBox(width: 18,height: 18,child: CircularProgressIndicator(strokeWidth: 2,color: Colors.white)) : const Icon(Icons.group_add_outlined), label: const Text('Kuruma katıl')),
+            TextButton.icon(onPressed: busy ? null : _signOut, icon: const Icon(Icons.logout), label: const Text('Oturumu kapat')),
           ],
         )),
       )),
