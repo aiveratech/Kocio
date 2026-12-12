@@ -88,12 +88,22 @@ class SubjectTrend {
 }
 
 class TopicProgress {
-  TopicProgress(this.subject, this.topic, this.percent, {this.completed = false});
+  TopicProgress(this.subject, this.topic, this.percent, {this.completed = false, this.topicId, this.questionsSolved = 0, this.correctCount = 0, this.wrongCount = 0, this.emptyCount = 0, this.lastStudiedAt});
   String subject, topic;
-  int percent;
+  int percent, questionsSolved, correctCount, wrongCount, emptyCount;
   bool completed;
-  Map<String, dynamic> toJson() => {'subject': subject, 'topic': topic, 'percent': percent, 'completed': completed};
-  factory TopicProgress.fromJson(Map<String, dynamic> j) => TopicProgress(j['subject'], j['topic'], j['percent'], completed: j['completed'] ?? false);
+  String? topicId, lastStudiedAt;
+  Map<String, dynamic> toJson() => {'subject': subject, 'topic': topic, 'percent': percent, 'completed': completed, 'topicId': topicId, 'questionsSolved': questionsSolved, 'correctCount': correctCount, 'wrongCount': wrongCount, 'emptyCount': emptyCount, 'lastStudiedAt': lastStudiedAt};
+  factory TopicProgress.fromJson(Map<String, dynamic> j) => TopicProgress(
+    (j['subject'] ?? 'Genel').toString(), (j['topic'] ?? 'Konu').toString(),
+    (j['percent'] as num?)?.toInt() ?? 0, completed: j['completed'] == true,
+    topicId: j['topicId']?.toString(),
+    questionsSolved: (j['questionsSolved'] as num?)?.toInt() ?? 0,
+    correctCount: (j['correctCount'] as num?)?.toInt() ?? 0,
+    wrongCount: (j['wrongCount'] as num?)?.toInt() ?? 0,
+    emptyCount: (j['emptyCount'] as num?)?.toInt() ?? 0,
+    lastStudiedAt: j['lastStudiedAt']?.toString(),
+  );
 }
 
 class FocusSession {
@@ -1971,21 +1981,30 @@ class _StudentHomeState extends State<StudentHome> {
     final client = Supabase.instance.client;
     final user = client.auth.currentUser;
     if (user == null) return;
-    final remoteTopics = await client.from('topic_progress')
-        .select('subject,topic,percent,completed')
+    final remoteTopics = await client.from('student_topic_progress')
+        .select('topic_id,progress_percent,questions_solved,correct_count,wrong_count,empty_count,last_studied_at,exam_topics!inner(name,exam_subjects!inner(name))')
         .eq('student_user_id', user.id);
     final topicMap = <String, TopicProgress>{
       for (final topic in topics) '${topic.subject.toLowerCase()}|${topic.topic.toLowerCase()}': topic,
     };
     for (final row in remoteTopics) {
+      final topicRow = Map<String, dynamic>.from(row['exam_topics'] as Map);
+      final subjectRow = Map<String, dynamic>.from(topicRow['exam_subjects'] as Map);
       final item = TopicProgress(
-        row['subject'] as String,
-        row['topic'] as String,
-        (row['percent'] as num).toInt(),
-        completed: row['completed'] == true,
+        (subjectRow['name'] ?? 'Genel').toString(),
+        (topicRow['name'] ?? 'Konu').toString(),
+        (row['progress_percent'] as num?)?.toInt() ?? 0,
+        completed: (row['progress_percent'] as num?)?.toInt() == 100,
+        topicId: row['topic_id']?.toString(),
+        questionsSolved: (row['questions_solved'] as num?)?.toInt() ?? 0,
+        correctCount: (row['correct_count'] as num?)?.toInt() ?? 0,
+        wrongCount: (row['wrong_count'] as num?)?.toInt() ?? 0,
+        emptyCount: (row['empty_count'] as num?)?.toInt() ?? 0,
+        lastStudiedAt: row['last_studied_at']?.toString(),
       );
       topicMap['${item.subject.toLowerCase()}|${item.topic.toLowerCase()}'] = item;
     }
+    if (mounted && remoteTopics.isNotEmpty) setState(() => topics = topicMap.values.toList());
     final remoteTasks = await client.from('study_tasks')
         .select('client_key,title,subject,minutes,status')
         .eq('student_user_id', user.id)
@@ -2247,45 +2266,88 @@ class _StudentHomeState extends State<StudentHome> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Deneme sonuçları eşitlenemedi. Daha sonra tekrar dene.')));
     }
   }
+  Future<String?> _resolveTopicId(TopicProgress topic) async {
+    if (topic.topicId != null) return topic.topicId;
+    final rows = await Supabase.instance.client.from('exam_topics')
+        .select('id,name,exam_subjects!inner(name)')
+        .eq('name', topic.topic)
+        .eq('is_active', true);
+    for (final row in rows) {
+      final subjectRow = Map<String, dynamic>.from(row['exam_subjects'] as Map);
+      if ((subjectRow['name'] ?? '').toString().toLowerCase() == topic.subject.toLowerCase()) {
+        topic.topicId = row['id'].toString();
+        return topic.topicId;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _saveTopicProgress(TopicProgress topic, {bool showMessage = false}) async {
+    await _save();
+    final user = Supabase.instance.client.auth.currentUser;
+    if (!supabaseConfigured || user == null) return;
+    try {
+      final topicId = await _resolveTopicId(topic);
+      if (topicId == null) {
+        if (showMessage && mounted) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Bu konu sınav konu kataloğunda bulunamadı. Yerel kaydın korundu.')),
+        );
+        return;
+      }
+      await Supabase.instance.client.from('student_topic_progress').upsert({
+        'student_user_id': user.id,
+        'topic_id': topicId,
+        'progress_percent': topic.completed ? 100 : topic.percent,
+        'questions_solved': topic.questionsSolved,
+        'correct_count': topic.correctCount,
+        'wrong_count': topic.wrongCount,
+        'empty_count': topic.emptyCount,
+        'last_studied_at': DateTime.now().toUtc().toIso8601String(),
+      }, onConflict: 'student_user_id,topic_id');
+      if (showMessage && mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Konu ilerlemesi güvenli bulut hesabına kaydedildi.')),
+      );
+    } on PostgrestException catch (e) {
+      if (showMessage && mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Bulut kaydı yapılamadı: ${e.message}')),
+      );
+    } catch (_) {
+      if (showMessage && mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Bulut kaydı yapılamadı. Yerel kayıt korundu.')),
+      );
+    }
+  }
+
   Future<void> _syncTopicsToCloud() async {
-    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önce Supabase hesabına giriş yapmalısın.')));
+    final user = supabaseConfigured ? Supabase.instance.client.auth.currentUser : null;
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önce KOCIO hesabına giriş yapmalısın.')));
       return;
     }
     if (topics.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Eşitlenecek konu ilerlemesi bulunmuyor.')));
       return;
     }
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Konu ilerlemesini eşitle'),
-        content: Text('${topics.length} konu kaydı KOCIO hesabına aktarılacak. Bu işlem mevcut bulut kayıtlarını aynı ders ve konu adına göre günceller. Devam edilsin mi?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Eşitle')),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    final userId = Supabase.instance.client.auth.currentUser!.id;
-    try {
-      await Supabase.instance.client.from('topic_progress').upsert(
-        topics.map((topic) => {
-          'student_user_id': userId,
-          'subject': topic.subject,
-          'topic': topic.topic,
-          'percent': topic.percent,
-          'completed': topic.completed,
-        }).toList(),
-        onConflict: 'student_user_id,subject,topic',
-      );
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${topics.length} konu kaydı bulutla eşitlendi.')));
-    } on PostgrestException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Konu eşitleme başarısız: ${e.message}')));
-    } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Konu kayıtları eşitlenemedi. Daha sonra tekrar dene.')));
+    var saved = 0;
+    var unmatched = 0;
+    for (final topic in topics) {
+      final topicId = await _resolveTopicId(topic);
+      if (topicId == null) { unmatched++; continue; }
+      await Supabase.instance.client.from('student_topic_progress').upsert({
+        'student_user_id': user.id,
+        'topic_id': topicId,
+        'progress_percent': topic.completed ? 100 : topic.percent,
+        'questions_solved': topic.questionsSolved,
+        'correct_count': topic.correctCount,
+        'wrong_count': topic.wrongCount,
+        'empty_count': topic.emptyCount,
+        'last_studied_at': topic.lastStudiedAt ?? DateTime.now().toUtc().toIso8601String(),
+      }, onConflict: 'student_user_id,topic_id');
+      saved++;
     }
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('${saved} konu buluta aktarıldı.${unmatched > 0 ? ' ${unmatched} konu katalogla eşleşmedi; yerel kaydı korundu.' : ''}'),
+    ));
   }
 
   Map<String, dynamic> _buildLocalBackup() => {
@@ -2593,13 +2655,70 @@ class _StudentHomeState extends State<StudentHome> {
     subject.dispose(); topic.dispose();
   }
 
+  Future<void> _editTopicStats(TopicProgress topic) async {
+    final solved = TextEditingController(text: topic.questionsSolved.toString());
+    final correct = TextEditingController(text: topic.correctCount.toString());
+    final wrong = TextEditingController(text: topic.wrongCount.toString());
+    final empty = TextEditingController(text: topic.emptyCount.toString());
+    final ok = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+      title: Text('${topic.topic} · Soru istatistikleri'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: solved, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Çözülen soru')),
+        TextField(controller: correct, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Doğru')),
+        TextField(controller: wrong, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Yanlış')),
+        TextField(controller: empty, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Boş')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
+        FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Kaydet')),
+      ],
+    ));
+    if (ok == true && mounted) {
+      final values = [solved, correct, wrong, empty].map((c) => int.tryParse(c.text.trim())).toList();
+      if (values.any((v) => v == null || v! < 0) || values[1]! + values[2]! + values[3]! > values[0]!) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Soru sayıları geçersiz. Doğru + yanlış + boş, çözülen soru sayısını aşamaz.')));
+      } else {
+        setState(() {
+          topic.questionsSolved = values[0]!;
+          topic.correctCount = values[1]!;
+          topic.wrongCount = values[2]!;
+          topic.emptyCount = values[3]!;
+          topic.lastStudiedAt = DateTime.now().toUtc().toIso8601String();
+        });
+        await _saveTopicProgress(topic, showMessage: true);
+      }
+    }
+    solved.dispose(); correct.dispose(); wrong.dispose(); empty.dispose();
+  }
+
   Widget _topics() => ListView(padding: const EdgeInsets.all(16), children: [
     _sectionTitle('Konu takip sistemi'),
-    const Text('Her konunun öğrenme düzeyini güncelle. İlerlemen cihazına kaydedilir.', style: TextStyle(color: Colors.blueGrey)),
+    const Text('İlerlemen cihazına kaydedilir; giriş yaptığında konu kataloğuyla eşleşen kayıtlar hesabınla güvenli biçimde eşitlenir.', style: TextStyle(color: Colors.blueGrey)),
     const SizedBox(height: 12),
-    ...topics.map((t) => Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(t.subject, style: const TextStyle(color: blue, fontSize: 12, fontWeight: FontWeight.bold)), Text(t.topic, style: const TextStyle(color: navy, fontWeight: FontWeight.w800, fontSize: 16))])), Text('%${t.percent}', style: const TextStyle(color: navy, fontWeight: FontWeight.w900, fontSize: 18)), IconButton(tooltip: 'Konuyu sil', onPressed: () { setState(() => topics.remove(t)); _save(); }, icon: const Icon(Icons.delete_outline, color: Colors.blueGrey))]), const SizedBox(height: 8), LinearProgressIndicator(value: t.percent / 100, minHeight: 7, borderRadius: BorderRadius.circular(8)), Slider(value: t.percent.toDouble(), min: 0, max: 100, divisions: 20, label: '%${t.percent}', onChanged: (v) => setState(() => t.percent = v.round()), onChangeEnd: (_) => _save()), CheckboxListTile(contentPadding: EdgeInsets.zero, dense: true, value: t.completed, title: const Text('Bu konuyu tamamladım'), onChanged: (v) { setState(() { t.completed = v ?? false; if (t.completed) t.percent = 100; }); _save(); })])))),
+    if (topics.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(18), child: Text('Henüz konu eklenmedi. Sınav programından konu seçebilir veya kendin ekleyebilirsin.'))),
+    ...topics.map((t) => Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(t.subject, style: const TextStyle(color: blue, fontSize: 12, fontWeight: FontWeight.bold)),
+          Text(t.topic, style: const TextStyle(color: navy, fontWeight: FontWeight.w800, fontSize: 16)),
+        ])),
+        Text('%${t.percent}', style: const TextStyle(color: navy, fontWeight: FontWeight.w900, fontSize: 18)),
+        IconButton(tooltip: 'Soru istatistikleri', onPressed: () => _editTopicStats(t), icon: const Icon(Icons.analytics_outlined, color: blue)),
+        IconButton(tooltip: 'Konuyu sil', onPressed: () { setState(() => topics.remove(t)); _save(); }, icon: const Icon(Icons.delete_outline, color: Colors.blueGrey)),
+      ]),
+      const SizedBox(height: 8),
+      LinearProgressIndicator(value: t.percent / 100, minHeight: 7, borderRadius: BorderRadius.circular(8)),
+      Slider(value: t.percent.toDouble(), min: 0, max: 100, divisions: 20, label: '%${t.percent}', onChanged: (v) => setState(() => t.percent = v.round()), onChangeEnd: (_) => _saveTopicProgress(t)),
+      Text('Çözülen: ${t.questionsSolved}  •  D: ${t.correctCount}  Y: ${t.wrongCount}  B: ${t.emptyCount}', style: const TextStyle(color: Colors.blueGrey, fontSize: 12)),
+      CheckboxListTile(contentPadding: EdgeInsets.zero, dense: true, value: t.completed, title: const Text('Bu konuyu tamamladım'), onChanged: (v) {
+        setState(() { t.completed = v ?? false; if (t.completed) t.percent = 100; });
+        _saveTopicProgress(t);
+      }),
+    ])))),
     const SizedBox(height: 8),
     OutlinedButton.icon(onPressed: _addTopic, icon: const Icon(Icons.add), label: const Text('Konu ekle')),
+    const SizedBox(height: 8),
+    FilledButton.icon(onPressed: _syncTopicsToCloud, icon: const Icon(Icons.cloud_upload_outlined), label: const Text('Konu ilerlemelerini buluta eşitle')),
   ]);
 
   Widget _analysis() => ListView(padding: const EdgeInsets.all(16), children: [
