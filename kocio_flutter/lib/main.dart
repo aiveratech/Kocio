@@ -312,6 +312,9 @@ class _StudentHomeState extends State<StudentHome> {
   String coachName = '';
   String examGoal = 'KPSS';
   List<String> examGoals = ['KPSS'];
+  List<Map<String, dynamic>> examCatalog = [];
+  bool examCatalogLoading = false;
+  String? examCatalogError;
   String targetNote = 'Hedefini belirle';
   List<StudyTask> tasks = [
     StudyTask('Paragrafta anlam', 'Türkçe', 40, done: true),
@@ -1591,19 +1594,32 @@ class _StudentHomeState extends State<StudentHome> {
     final catalogRows = await client.from('exam_catalog')
         .select('id,code,name').eq('is_active', true);
     final catalog = List<Map<String, dynamic>>.from(catalogRows);
-    final selected = examGoals.toSet()..add(examGoal);
+    final selected = <String>{...examGoals, examGoal}
+        .where((value) => value.trim().isNotEmpty).toList();
     final aliases = <String, String>{
       'KPSS': 'KPSS_LISANS',
       'KPSS LİSANS': 'KPSS_LISANS',
+      'KPSS ÖN LİSANS': 'KPSS_ONLISANS',
+      'KPSS ON LISANS': 'KPSS_ONLISANS',
+      'KPSS ORTAÖĞRETİM': 'KPSS_ORTAOGRETIM',
+      'KPSS ORTAOGRETIM': 'KPSS_ORTAOGRETIM',
+      'KPSS DHBT': 'KPSS_DHBT',
       'AGS': 'AGS',
+      'MEB-AGS': 'AGS',
       'ÖABT': 'OABT',
       'İOKBS': 'IOKBS',
       'YÖKDİL': 'YOKDIL',
+      'E-YDS': 'E_YDS',
+      'E-TEP': 'E_TEP',
+      'TR-YÖS': 'TR_YOS',
+      'MSÜ': 'MSU',
     };
     final rows = <Map<String, dynamic>>[];
     for (final value in selected) {
       final normalized = value.trim().toLowerCase();
-      final code = aliases[value.trim().toUpperCase()] ?? value.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]+'), '_');
+      final upper = value.trim().toUpperCase();
+      final code = aliases[upper] ??
+          upper.replaceAll(RegExp(r'[^A-Z0-9]+'), '_').replaceAll(RegExp(r'^_|_$'), '');
       final matches = catalog.where((row) =>
         (row['code'] as String).toUpperCase() == code ||
         (row['name'] as String).trim().toLowerCase() == normalized
@@ -1612,11 +1628,23 @@ class _StudentHomeState extends State<StudentHome> {
         rows.add({
           'student_user_id': user.id,
           'exam_id': matches.first['id'],
-          'is_primary': value == examGoal,
+          'is_primary': value.trim().toLowerCase() == examGoal.trim().toLowerCase(),
         });
       }
     }
+    final selectedIds = rows.map((row) => row['exam_id'].toString()).toSet();
+    final existingRows = await client.from('student_exam_profiles')
+        .select('exam_id').eq('student_user_id', user.id);
+    for (final existing in List<Map<String, dynamic>>.from(existingRows)) {
+      final existingId = existing['exam_id'].toString();
+      if (!selectedIds.contains(existingId)) {
+        await client.from('student_exam_profiles').delete()
+            .eq('student_user_id', user.id).eq('exam_id', existingId);
+      }
+    }
     if (rows.isNotEmpty) {
+      await client.from('student_exam_profiles').update({'is_primary': false})
+          .eq('student_user_id', user.id);
       await client.from('student_exam_profiles').upsert(
         rows,
         onConflict: 'student_user_id,exam_id',
@@ -2101,69 +2129,177 @@ class _StudentHomeState extends State<StudentHome> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Yedek geri yüklenemedi: $e')));
     }
   }
+  Future<void> _loadExamCatalog() async {
+    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) {
+      if (mounted) setState(() => examCatalogError = 'Sınav kataloğunu görüntülemek için KOCIO hesabına giriş yap. Mevcut sınav adlarını elle de girebilirsin.');
+      return;
+    }
+    if (mounted) setState(() { examCatalogLoading = true; examCatalogError = null; });
+    try {
+      final rows = await Supabase.instance.client.from('exam_catalog')
+          .select('id,code,name,category,education_level,description')
+          .eq('is_active', true).order('sort_order');
+      if (!mounted) return;
+      setState(() => examCatalog = List<Map<String, dynamic>>.from(rows));
+    } on PostgrestException catch (e) {
+      if (mounted) setState(() => examCatalogError = 'Sınav kataloğu alınamadı: ${e.message}');
+    } catch (_) {
+      if (mounted) setState(() => examCatalogError = 'Sınav kataloğu şu anda yüklenemiyor.');
+    } finally {
+      if (mounted) setState(() => examCatalogLoading = false);
+    }
+  }
+
   Future<void> _editProfile() async {
+    await _loadExamCatalog();
+    if (!mounted) return;
     final name = TextEditingController(text: student);
     final institution = TextEditingController(text: institutionName);
     final coach = TextEditingController(text: coachName);
     final exam = TextEditingController(text: examGoal);
     final examsController = TextEditingController(text: examGoals.join(', '));
     final target = TextEditingController(text: targetNote);
-    final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('Öğrenci profili'),
-      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Card(
-          child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            title: const Text('Yerel öğrenci kodu', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
-            subtitle: SelectableText(studentId, style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
-            trailing: IconButton(
-              tooltip: 'Kodu kopyala',
-              icon: const Icon(Icons.copy, color: blue),
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: studentId));
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Öğrenci kodu kopyalandı.')),
-                );
-              },
-            ),
+    final searchController = TextEditingController();
+    final selectedCatalogNames = <String>{...examGoals};
+    final ok = await showDialog<bool>(context: context, builder: (dialogContext) {
+      return StatefulBuilder(builder: (context, refreshDialog) {
+        final query = searchController.text.trim().toLowerCase();
+        final filteredCatalog = examCatalog.where((item) {
+          final searchable = '${item['name']} ${item['category']} ${item['education_level']} ${item['description']}'.toLowerCase();
+          return query.isEmpty || searchable.contains(query);
+        }).toList();
+        final grouped = <String, List<Map<String, dynamic>>>{};
+        for (final item in filteredCatalog) {
+          grouped.putIfAbsent((item['category'] ?? 'Diğer').toString(), () => []).add(item);
+        }
+        return AlertDialog(
+          title: const Row(children: [
+            Icon(Icons.school_outlined, color: blue),
+            SizedBox(width: 9),
+            Text('Öğrenci profili'),
+          ]),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Card(
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  title: const Text('Yerel öğrenci kodu', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
+                  subtitle: SelectableText(studentId, style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                  trailing: IconButton(
+                    tooltip: 'Kodu kopyala',
+                    icon: const Icon(Icons.copy, color: blue),
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: studentId));
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Öğrenci kodu kopyalandı.')));
+                    },
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text('Bu kod şu an yalnızca cihazındaki öğrenci kaydını tanımlar; henüz giriş veya koç eşleştirme kodu değildir.', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
+              const SizedBox(height: 12),
+              const Text('VERİ YEDEĞİ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: navy, letterSpacing: 0.6)),
+              const SizedBox(height: 6),
+              Row(children: [
+                Expanded(child: OutlinedButton.icon(onPressed: _copyLocalBackup, icon: const Icon(Icons.backup_outlined), label: const Text('Yedeği kopyala'))),
+                const SizedBox(width: 8),
+                Expanded(child: OutlinedButton.icon(onPressed: _restoreLocalBackup, icon: const Icon(Icons.restore), label: const Text('Yedeği yükle'))),
+              ]),
+              const Text('Yedek panoya JSON olarak kopyalanır. Başka cihazda aynı yedek metnini panoya kopyalayıp geri yükleyebilirsin.', style: TextStyle(fontSize: 11, color: Colors.blueGrey)),
+              const SizedBox(height: 12),
+              TextField(controller: name, decoration: const InputDecoration(labelText: 'Ad soyad')),
+              TextField(controller: institution, decoration: const InputDecoration(labelText: 'Kurum / okul (isteğe bağlı)')),
+              TextField(controller: coach, decoration: const InputDecoration(labelText: 'Sorumlu koç (isteğe bağlı)')),
+              const SizedBox(height: 14),
+              const Text('HEDEF SINAVLAR', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: navy, letterSpacing: .6)),
+              const SizedBox(height: 6),
+              TextField(controller: exam, decoration: const InputDecoration(labelText: 'Birincil hedef sınav', helperText: 'Örn. KPSS Lisans, LGS veya TYT')),
+              const SizedBox(height: 8),
+              TextField(controller: examsController, maxLines: 2, decoration: const InputDecoration(labelText: 'Diğer sınavlar (isteğe bağlı)', hintText: 'Örn. AGS, ÖABT', helperText: 'Katalog dışındaki sınavları virgülle ayırarak ekleyebilirsin.')),
+              const SizedBox(height: 14),
+              Row(children: [
+                const Expanded(child: Text('Katalogdan sınav seç', style: TextStyle(fontWeight: FontWeight.w900, color: navy))),
+                if (examCatalogLoading) const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                Text('${selectedCatalogNames.length} seçili', style: const TextStyle(fontSize: 11, color: blue, fontWeight: FontWeight.w800)),
+              ]),
+              const SizedBox(height: 8),
+              TextField(
+                controller: searchController,
+                onChanged: (_) => refreshDialog(() {}),
+                decoration: InputDecoration(
+                  hintText: 'Sınav, kategori veya eğitim düzeyi ara',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: IconButton(onPressed: () { searchController.clear(); refreshDialog(() {}); }, icon: const Icon(Icons.close)),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                  isDense: true,
+                ),
+              ),
+              if (examCatalogError != null) ...[
+                const SizedBox(height: 8),
+                Text(examCatalogError!, style: const TextStyle(color: Colors.deepOrange, fontSize: 12)),
+              ],
+              if (examCatalog.isNotEmpty) ...grouped.entries.map((group) => Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(group.key.toUpperCase(), style: const TextStyle(fontSize: 10, letterSpacing: .5, color: Colors.blueGrey, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 5),
+                  Wrap(spacing: 7, runSpacing: 6, children: group.value.map((item) {
+                    final label = (item['name'] ?? '').toString();
+                    final isSelected = selectedCatalogNames.contains(label);
+                    return FilterChip(
+                      selected: isSelected,
+                      showCheckmark: true,
+                      label: Text(label),
+                      onSelected: (value) => refreshDialog(() {
+                        if (value) {
+                          selectedCatalogNames.add(label);
+                        } else {
+                          selectedCatalogNames.remove(label);
+                        }
+                      }),
+                      selectedColor: blue.withValues(alpha: .12),
+                      checkmarkColor: blue,
+                      labelStyle: TextStyle(color: isSelected ? navy : Colors.blueGrey, fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500),
+                      side: BorderSide(color: isSelected ? blue.withValues(alpha: .5) : const Color(0xFFE2E8F0)),
+                    );
+                  }).toList()),
+                ]),
+              )),
+              if (examCatalog.isEmpty && !examCatalogLoading)
+                const Text('Katalog listesi şu anda kullanılamıyor. Sınav adlarını yukarıdaki alanlara elle girebilirsin.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+              const SizedBox(height: 14),
+              TextField(controller: target, decoration: const InputDecoration(labelText: 'Hedefin / hedef puanın')),
+            ])),
           ),
-        ),
-        const SizedBox(height: 8),
-        const Text('Bu kod şu an yalnızca cihazındaki öğrenci kaydını tanımlar; henüz giriş veya koç eşleştirme kodu değildir.', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
-        const SizedBox(height: 12),
-        const Text('VERİ YEDEĞİ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: navy, letterSpacing: 0.6)),
-        const SizedBox(height: 6),
-        Row(children: [
-          Expanded(child: OutlinedButton.icon(onPressed: _copyLocalBackup, icon: const Icon(Icons.backup_outlined), label: const Text('Yedeği kopyala'))),
-          const SizedBox(width: 8),
-          Expanded(child: OutlinedButton.icon(onPressed: _restoreLocalBackup, icon: const Icon(Icons.restore), label: const Text('Yedeği yükle'))),
-        ]),
-        const Text('Yedek panoya JSON olarak kopyalanır. Başka cihazda aynı yedek metnini panoya kopyalayıp geri yükleyebilirsin.', style: TextStyle(fontSize: 11, color: Colors.blueGrey)),
-        const SizedBox(height: 8),
-        const SizedBox(height: 8),
-        TextField(controller: name, decoration: const InputDecoration(labelText: 'Ad soyad')),
-        TextField(controller: institution, decoration: const InputDecoration(labelText: 'Kurum / okul (isteğe bağlı)')),
-        TextField(controller: coach, decoration: const InputDecoration(labelText: 'Sorumlu koç (isteğe bağlı)')),
-        TextField(controller: exam, decoration: const InputDecoration(labelText: 'Birincil hedef sınav')),
-        TextField(controller: examsController, maxLines: 2, decoration: const InputDecoration(labelText: 'Hazırlandığın diğer sınavlar', hintText: 'Örn. KPSS Lisans, AGS, ÖABT', helperText: 'Birden fazla sınavı virgülle ayırabilirsin.')),
-        TextField(controller: target, decoration: const InputDecoration(labelText: 'Hedefin / hedef puanın')),
-      ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')), TextButton(onPressed: _loadStudentCloudTasks, child: const Text('Koç görevlerim')), TextButton(onPressed: _loadCloudFeedbackForMe, child: const Text('Koç geri bildirimlerim')), TextButton(onPressed: _syncTopicsToCloud, child: const Text('Konuları eşitle')), TextButton(onPressed: _syncExamsToCloud, child: const Text('Denemeleri eşitle')), TextButton(onPressed: _syncStudentTasksToCloud, child: const Text('Günlük görevleri eşitle')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Kaydet'))],
-    ));
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')),
+            TextButton(onPressed: _loadStudentCloudTasks, child: const Text('Koç görevlerim')),
+            TextButton(onPressed: _loadCloudFeedbackForMe, child: const Text('Koç geri bildirimlerim')),
+            TextButton(onPressed: _syncTopicsToCloud, child: const Text('Konuları eşitle')),
+            TextButton(onPressed: _syncExamsToCloud, child: const Text('Denemeleri eşitle')),
+            TextButton(onPressed: _syncStudentTasksToCloud, child: const Text('Günlük görevleri eşitle')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Kaydet')),
+          ],
+        );
+      });
+    });
     if (ok == true && mounted) {
       setState(() {
         student = name.text.trim().isEmpty ? 'Öğrenci' : name.text.trim();
         institutionName = institution.text.trim();
         coachName = coach.text.trim();
         examGoal = exam.text.trim().isEmpty ? 'Genel' : exam.text.trim();
-        examGoals = examsController.text.split(',').map((value) => value.trim()).where((value) => value.isNotEmpty).toSet().toList();
-        if (examGoals.isEmpty) examGoals = [examGoal];
-        if (!examGoals.contains(examGoal)) examGoals.insert(0, examGoal);
-        targetNote = target.text.trim().isEmpty ? 'Hedefini belirle' : target.text.trim();
+        final typedExams = examsController.text.split(',').map((value) => value.trim()).where((value) => value.isNotEmpty);
+        examGoals = <String>{examGoal, ...selectedCatalogNames, ...typedExams}.toList();
       });
-      _save();
+      await _save();
+      if (supabaseConfigured && Supabase.instance.client.auth.currentUser != null) {
+        await _syncProfileToCloud();
+      }
     }
-    name.dispose(); institution.dispose(); coach.dispose(); exam.dispose(); examsController.dispose(); target.dispose();
+    name.dispose(); institution.dispose(); coach.dispose(); exam.dispose();
+    examsController.dispose(); target.dispose(); searchController.dispose();
   }
 
   void _addPriorityTopicToToday() {
