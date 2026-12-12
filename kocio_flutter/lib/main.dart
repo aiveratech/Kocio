@@ -288,11 +288,9 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
       const priority = ['institution_admin', 'coach', 'parent', 'student'];
       roles.sort((a, b) => priority.indexOf(a).compareTo(priority.indexOf(b)));
       String? resolvedRole = roles.isNotEmpty ? roles.first : null;
-      if (resolvedRole == null) {
-        final profile = await Supabase.instance.client.from('profiles')
-            .select('id').eq('id', user.id).maybeSingle();
-        if (profile != null) resolvedRole = 'student';
-      }
+      // Never infer a role from profile existence. A profile is not an authorization grant.
+      // Accounts without an active institution membership must complete an invite flow.
+      if (resolvedRole == null) resolvedRole = 'unassigned';
       if (mounted) setState(() { activeRole = resolvedRole; resolving = false; });
     } catch (_) {
       if (mounted) setState(() { activeRole = null; resolving = false; });
@@ -321,8 +319,37 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
       _resolveSession();
     });
     final role = activeRole;
-    return role == null ? const KocioLoginScreen() : StudentHome(initialRole: role);
+    if (role == null) return const KocioLoginScreen();
+    if (role == 'unassigned') return const KocioUnassignedScreen();
+    return StudentHome(initialRole: role);
   }
+}
+
+class KocioUnassignedScreen extends StatelessWidget {
+  const KocioUnassignedScreen({super.key});
+  Future<void> _signOut(BuildContext context) async {
+    await Supabase.instance.client.auth.signOut();
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: navy,
+    body: SafeArea(child: Center(child: SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: Card(
+        child: Padding(padding: const EdgeInsets.all(24), child: Column(
+          mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Icon(Icons.verified_user_outlined, size: 48, color: blue),
+            const SizedBox(height: 16),
+            const Text('Hesabın henüz bir role bağlanmadı', textAlign: TextAlign.center, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: navy)),
+            const SizedBox(height: 10),
+            const Text('Güvenliğin için öğrenci, koç, veli veya kurum yöneticisi paneli açılmadı. Kurumundan sana uygun davet kodunu alıp katılım işlemini tamamlamalısın.', textAlign: TextAlign.center),
+            const SizedBox(height: 18),
+            FilledButton.icon(onPressed: () => _signOut(context), icon: const Icon(Icons.logout), label: const Text('Oturumu kapat')),
+          ],
+        )),
+      )),
+    ))),
+  );
 }
 
 class KocioPasswordRecoveryScreen extends StatefulWidget {
