@@ -350,6 +350,18 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
       // workspaces; platform admins are routed separately below.
       final profile = await Supabase.instance.client.from('profiles')
           .select('id').eq('id', user.id).maybeSingle();
+      if (profile != null && workspaces.isEmpty) {
+        workspaces.add({
+          'role': 'student',
+          'institutionId': '',
+          'institutionName': 'Bireysel Öğrenci Hesabı',
+        });
+        workspaces.add({
+          'role': 'coach',
+          'institutionId': '',
+          'institutionName': 'Bireysel Koç Hesabı',
+        });
+      }
       String? resolvedRole = workspaces.isNotEmpty ? workspaces.first['role'] : null;
       if (resolvedRole == null) {
         resolvedRole = profile != null ? 'student' : 'unassigned';
