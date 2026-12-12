@@ -680,8 +680,8 @@ class _StudentHomeState extends State<StudentHome> {
   String studentId = '';
   String institutionName = '';
   String coachName = '';
-  String examGoal = 'KPSS';
-  List<String> examGoals = ['KPSS'];
+  String examGoal = '';
+  List<String> examGoals = [];
   List<Map<String, dynamic>> examCatalog = [];
   bool examCatalogLoading = false;
   String? examCatalogError;
@@ -748,8 +748,8 @@ class _StudentHomeState extends State<StudentHome> {
     studentId = '';
     institutionName = '';
     coachName = '';
-    examGoal = 'KPSS';
-    examGoals = ['KPSS'];
+    examGoal = '';
+    examGoals = [];
     targetNote = 'Hedefini belirle';
     tasks = [];
     notes = [];
@@ -845,10 +845,10 @@ class _StudentHomeState extends State<StudentHome> {
       studentId = resolvedStudentId;
       institutionName = p.getString(_storageKey('institutionName')) ?? institutionName;
       coachName = p.getString(_storageKey('coachName')) ?? coachName;
-      examGoal = p.getString(_storageKey('examGoal')) ?? examGoal;
+      examGoal = p.getString(_storageKey('examGoal')) ?? '';
       final savedExamGoals = p.getString(_storageKey('examGoals'));
       if (savedExamGoals != null) examGoals = List<String>.from(jsonDecode(savedExamGoals));
-      if (examGoals.isEmpty) examGoals = [examGoal];
+      if (examGoals.isEmpty && examGoal.isNotEmpty) examGoals = [examGoal];
       targetNote = p.getString(_storageKey('targetNote')) ?? targetNote;
       final t = p.getString(_storageKey('tasks'));
       if (t != null) tasks = (jsonDecode(t) as List).map((e) => StudyTask.fromJson(e)).toList();
@@ -919,7 +919,7 @@ class _StudentHomeState extends State<StudentHome> {
             if (remoteName.isNotEmpty) student = remoteName;
             if (remoteGoal.isNotEmpty) {
               examGoal = remoteGoal;
-              if (examGoals.length == 1 && examGoals.first == 'KPSS') {
+              if (examGoals.isEmpty) {
                 examGoals = [remoteGoal];
               }
             }
@@ -2498,7 +2498,7 @@ class _StudentHomeState extends State<StudentHome> {
       _stat(Icons.check_circle_outline, '$completed/${tasks.length}', 'Tamamlanan görev'),
       _stat(Icons.trending_up, '$minutes dk', 'Çalışma süresi'),
       _stat(Icons.calendar_month, '$weeklyGoalHours saat', 'Haftalık hedef'),
-      _stat(Icons.school_outlined, examGoal, 'Hedef sınav'),
+      _stat(Icons.school_outlined, examGoal.isEmpty ? 'Seçilmedi' : examGoal, 'Hedef sınav'),
     ]),
     const SizedBox(height: 16),
     Card(child: ListTile(leading: const Icon(Icons.flag_outlined, color: blue), title: const Text('Kişisel hedefim'), subtitle: Text(targetNote), trailing: const Icon(Icons.edit_outlined), onTap: _editProfile)),
@@ -2922,7 +2922,7 @@ class _StudentHomeState extends State<StudentHome> {
           final remoteGoal = (remote['exam_goal'] ?? '').toString().trim();
           final remoteTarget = (remote['target_note'] ?? '').toString().trim();
           if (remoteName.isNotEmpty && student == 'Demo Öğrenci') student = remoteName;
-          if (remoteGoal.isNotEmpty && examGoal == 'KPSS') examGoal = remoteGoal;
+          if (remoteGoal.isNotEmpty && examGoal.isEmpty) examGoal = remoteGoal;
           if (remoteTarget.isNotEmpty && targetNote == 'Hedefini belirle') targetNote = remoteTarget;
         });
       }
@@ -4344,7 +4344,7 @@ class _StudentHomeState extends State<StudentHome> {
       'Öğrenci kayıt kodu: $studentId',
       'Kurum: ${institutionName.isEmpty ? 'Belirtilmedi' : institutionName}',
       'Sorumlu koç: ${coachName.isEmpty ? 'Atanmadı' : coachName}',
-      'Hedef sınav: $examGoal',
+      'Hedef sınav: ${examGoal.isEmpty ? 'Henüz seçilmedi' : examGoal}',
       'Hedef: $targetNote',
       '',
       'GÜNLÜK ÇALIŞMA',
