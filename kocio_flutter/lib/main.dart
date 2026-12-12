@@ -957,6 +957,89 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+  Future<void> _createInstitutionInvite() async {
+    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önce kurum yöneticisi hesabıyla giriş yapmalısın.')));
+      return;
+    }
+    String role = 'student';
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(builder: (dialogContext, refresh) => AlertDialog(
+        title: const Text('Kurum davet kodu oluştur'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Kod 7 gün geçerlidir ve yalnızca bir kişi tarafından kullanılabilir.'),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            value: role,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Üye türü'),
+            items: const [
+              DropdownMenuItem(value: 'student', child: Text('Öğrenci')),
+              DropdownMenuItem(value: 'coach', child: Text('Koç')),
+            ],
+            onChanged: (value) => refresh(() => role = value ?? 'student'),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () async {
+            try {
+              final code = await Supabase.instance.client.rpc('create_institution_invite', params: {'p_role': role});
+              if (!dialogContext.mounted) return;
+              Navigator.pop(dialogContext);
+              await showDialog<void>(context: context, builder: (codeContext) => AlertDialog(
+                title: const Text('Davet kodun hazır'),
+                content: Column(mainAxisSize: MainAxisSize.min, children: [
+                  SelectableText(code.toString(), textAlign: TextAlign.center, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, letterSpacing: 2, color: navy)),
+                  const SizedBox(height: 10),
+                  const Text('Bu kodu ilgili kişiye gönder. Kod 7 gün sonra sona erer ve tek kullanımlıktır.'),
+                ]),
+                actions: [
+                  TextButton(onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: code.toString()));
+                    if (codeContext.mounted) Navigator.pop(codeContext);
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Davet kodu kopyalandı.')));
+                  }, child: const Text('Kodu kopyala')),
+                  TextButton(onPressed: () => Navigator.pop(codeContext), child: const Text('Kapat')),
+                ],
+              ));
+            } on PostgrestException catch (e) {
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Davet kodu oluşturulamadı: ${e.message}')));
+            }
+          }, child: const Text('Kod oluştur')),
+        ],
+      )),
+    );
+  }
+
+  Future<void> _redeemInstitutionInvite() async {
+    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Davet kodunu kullanmak için önce hesabına giriş yap.')));
+      return;
+    }
+    final controller = TextEditingController();
+    try {
+      final code = await showDialog<String>(context: context, builder: (dialogContext) => AlertDialog(
+        title: const Text('Kurum davet koduna katıl'),
+        content: TextField(controller: controller, textCapitalization: TextCapitalization.characters, maxLength: 32, decoration: const InputDecoration(labelText: 'Davet kodu', hintText: 'Örn. A1B2C3D4E5F6')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('Katıl')),
+        ],
+      ));
+      if (code == null || code.isEmpty) return;
+      final result = await Supabase.instance.client.rpc('redeem_institution_invite', params: {'p_code': code});
+      final role = (result is Map ? result['role'] : null)?.toString() ?? 'member';
+      await _syncProfileToCloud();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Kuruma başarıyla katıldın. Rolün: ${role == 'coach' ? 'Koç' : 'Öğrenci'}')));
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Davet kodu kullanılamadı: ${e.message}')));
+    } finally {
+      controller.dispose();
+    }
+  }
+
   Future<void> _assignInstitutionStudent() async {
     if (adminInstitutionId == null || institutionCoaches.isEmpty || institutionStudents.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Atama için kurumda en az bir koç ve bir öğrenci bulunmalı.')));
@@ -1810,6 +1893,12 @@ class _StudentHomeState extends State<StudentHome> {
               Chip(avatar: const Icon(Icons.school_outlined, size: 16), label: Text('${institutionStudents.length} öğrenci')),
               Chip(avatar: const Icon(Icons.link, size: 16), label: Text('${institutionAssignments.length} aktif atama')),
             ]),
+            SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
+              onPressed: _createInstitutionInvite,
+              icon: const Icon(Icons.key_outlined),
+              label: const Text('Koç / öğrenci davet kodu oluştur'),
+            )),
+            const SizedBox(height: 8),
             SizedBox(width: double.infinity, child: OutlinedButton.icon(
               onPressed: _assignInstitutionStudent,
               icon: const Icon(Icons.person_add_alt_1),
@@ -2936,7 +3025,13 @@ class _StudentHomeState extends State<StudentHome> {
                 ),
               ),
               const SizedBox(height: 8),
-              const Text('Bu kod şu an yalnızca cihazındaki öğrenci kaydını tanımlar; henüz giriş veya koç eşleştirme kodu değildir.', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
+              const Text('Bu kod yalnızca cihazındaki yerel kaydı tanımlar.', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _redeemInstitutionInvite,
+                icon: const Icon(Icons.group_add_outlined),
+                label: const Text('Kurum davet koduyla katıl'),
+              ),
               const SizedBox(height: 12),
               const Text('VERİ YEDEĞİ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: navy, letterSpacing: 0.6)),
               const SizedBox(height: 6),
