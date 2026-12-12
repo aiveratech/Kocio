@@ -1177,14 +1177,15 @@ class _StudentHomeState extends State<StudentHome> {
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.pop(sheetContext, 5),
             ),
-            ListTile(
-              minVerticalPadding: 14,
-              leading: const CircleAvatar(backgroundColor: Color(0xFFE8F0FF), child: Icon(Icons.supervisor_account_outlined, color: blue)),
-              title: const Text('Koç paneli ön izlemesi'),
-              subtitle: const Text('Koç ekranı ve öğrenci kartı taslağı'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.pop(sheetContext, 7),
-            ),
+            if (widget.initialRole == 'coach' || widget.initialRole == 'institution_admin')
+              ListTile(
+                minVerticalPadding: 14,
+                leading: const CircleAvatar(backgroundColor: Color(0xFFE8F0FF), child: Icon(Icons.supervisor_account_outlined, color: blue)),
+                title: const Text('Koç paneli'),
+                subtitle: const Text('Atanmış öğrencileri ve kurum çalışmalarını yönet'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.pop(sheetContext, 7),
+              ),
           ]),
         ),
       ),
