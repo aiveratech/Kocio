@@ -273,6 +273,7 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
   bool recoveryMode = false;
   bool isPlatformOwner = false;
   String? activeRole;
+  List<String> availableRoles = [];
   Future<void> _resolveSession() async {
     final user = supabaseConfigured ? Supabase.instance.client.auth.currentUser : null;
     if (user == null) {
@@ -308,7 +309,8 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
       }
       if (mounted) setState(() {
         isPlatformOwner = isOwner;
-        activeRole = resolvedRole;
+        availableRoles = roles;
+        activeRole = roles.length > 1 ? null : resolvedRole;
         resolving = false;
       });
     } catch (_) {
@@ -338,11 +340,79 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
       _resolveSession();
     });
     final role = activeRole;
-    if (role == null) return const KocioLoginScreen();
     if (isPlatformOwner) return const KocioPlatformAdminHome();
+    if (role == null && availableRoles.length > 1) {
+      return KocioWorkspaceRoleChooser(
+        roles: availableRoles,
+        onSelected: (selected) => setState(() => activeRole = selected),
+      );
+    }
+    if (role == null) return const KocioLoginScreen();
     if (role == 'unassigned') return const KocioUnassignedScreen();
     return StudentHome(initialRole: role);
   }
+}
+
+class KocioWorkspaceRoleChooser extends StatelessWidget {
+  const KocioWorkspaceRoleChooser({
+    super.key,
+    required this.roles,
+    required this.onSelected,
+  });
+
+  final List<String> roles;
+  final ValueChanged<String> onSelected;
+
+  String _label(String role) => switch (role) {
+    'student' => 'Öğrenci hesabı',
+    'coach' => 'Koç çalışma alanı',
+    'parent' => 'Veli hesabı',
+    'institution_admin' => 'Kurum yönetimi',
+    _ => 'Çalışma alanı',
+  };
+
+  IconData _icon(String role) => switch (role) {
+    'student' => Icons.school_outlined,
+    'coach' => Icons.workspace_premium_outlined,
+    'parent' => Icons.family_restroom_outlined,
+    'institution_admin' => Icons.apartment_outlined,
+    _ => Icons.dashboard_outlined,
+  };
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xFFF4F7FB),
+    appBar: AppBar(
+      backgroundColor: navy,
+      foregroundColor: Colors.white,
+      title: const Text('Çalışma alanını seç'),
+    ),
+    body: ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        const SizedBox(height: 20),
+        const Text(
+          'Hangi hesapla devam etmek istiyorsun?',
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: navy),
+        ),
+        const SizedBox(height: 8),
+        const Text('Hesabına tanımlı yetkili çalışma alanlarından birini seç.'),
+        const SizedBox(height: 20),
+        ...roles.map((role) => Card(
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            leading: CircleAvatar(
+              backgroundColor: blue.withValues(alpha: .10),
+              child: Icon(_icon(role), color: blue),
+            ),
+            title: Text(_label(role), style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => onSelected(role),
+          ),
+        )),
+      ],
+    ),
+  );
 }
 
 class KocioPlatformAdminHome extends StatefulWidget {
