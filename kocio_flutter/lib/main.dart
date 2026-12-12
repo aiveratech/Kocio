@@ -3597,15 +3597,27 @@ class _StudentHomeState extends State<StudentHome> {
     Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Haftalık odak hedefi', style: TextStyle(fontWeight: FontWeight.w800, color: navy)), TextButton(onPressed: _editWeeklyGoal, child: const Text('Düzenle'))]), Text('${(weeklyFocusMinutes / 60).toStringAsFixed(1)} / $weeklyGoalHours saat', style: const TextStyle(color: blue, fontWeight: FontWeight.w900, fontSize: 20)), const SizedBox(height: 8), LinearProgressIndicator(value: (weeklyFocusMinutes / (weeklyGoalHours * 60)).clamp(0, 1).toDouble(), minHeight: 8), const SizedBox(height: 6), Text('Son 7 günde tamamlanan odak oturumları: ${focusSessions.where((e) { final d = DateTime.tryParse(e.date); return d != null && DateTime.now().difference(d).inDays < 7 && !d.isAfter(DateTime.now()); }).length}', style: const TextStyle(color: Colors.blueGrey, fontSize: 12))]))),
     const SizedBox(height: 14),
     Card(
-      child: SwitchListTile(
-        value: dailyReminderEnabled,
-        onChanged: _toggleDailyReminder,
-        secondary: const Icon(Icons.notifications_active_outlined, color: blue),
-        title: const Text('Günlük çalışma hatırlatıcısı', style: TextStyle(color: navy, fontWeight: FontWeight.w800)),
-        subtitle: Text(dailyReminderEnabled
-            ? 'Her gün ${dailyReminderHour.toString().padLeft(2, '0')}:${dailyReminderMinute.toString().padLeft(2, '0')}'
-            : 'Hatırlatıcı kapalı'),
-        trailing: TextButton(onPressed: _editDailyReminder, child: const Text('Saat')),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SwitchListTile(
+            value: dailyReminderEnabled,
+            onChanged: _toggleDailyReminder,
+            secondary: const Icon(Icons.notifications_active_outlined, color: blue),
+            title: const Text('Günlük çalışma hatırlatıcısı', style: TextStyle(color: navy, fontWeight: FontWeight.w800)),
+            subtitle: Text(dailyReminderEnabled
+                ? 'Her gün ${dailyReminderHour.toString().padLeft(2, '0')}:${dailyReminderMinute.toString().padLeft(2, '0')}'
+                : 'Hatırlatıcı kapalı'),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: _editDailyReminder,
+              icon: const Icon(Icons.schedule),
+              label: const Text('Hatırlatma saatini ayarla'),
+            ),
+          ),
+        ],
       ),
     ),
     _sectionTitle('Odak geçmişim'),

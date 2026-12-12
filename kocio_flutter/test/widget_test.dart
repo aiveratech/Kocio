@@ -66,10 +66,10 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(
-      find.text('Günlük çalışma hatırlatıcı'),
+      find.text('Günlük çalışma hatırlatıcısı'),
       300,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Günlük çalışma hatırlatıcı'), findsOneWidget);
+    expect(find.text('Günlük çalışma hatırlatıcısı'), findsOneWidget);
   });
 }
