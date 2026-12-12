@@ -2292,6 +2292,7 @@ class _StudentHomeState extends State<StudentHome> {
         examGoal = exam.text.trim().isEmpty ? 'Genel' : exam.text.trim();
         final typedExams = examsController.text.split(',').map((value) => value.trim()).where((value) => value.isNotEmpty);
         examGoals = <String>{examGoal, ...selectedCatalogNames, ...typedExams}.toList();
+        targetNote = target.text.trim().isEmpty ? 'Hedefini belirle' : target.text.trim();
       });
       await _save();
       if (supabaseConfigured && Supabase.instance.client.auth.currentUser != null) {
