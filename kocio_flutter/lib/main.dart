@@ -977,6 +977,7 @@ class _StudentHomeState extends State<StudentHome> {
             items: const [
               DropdownMenuItem(value: 'student', child: Text('Öğrenci')),
               DropdownMenuItem(value: 'coach', child: Text('Koç')),
+              DropdownMenuItem(value: 'parent', child: Text('Veli')),
             ],
             onChanged: (value) => refresh(() => role = value ?? 'student'),
           ),
@@ -1032,7 +1033,7 @@ class _StudentHomeState extends State<StudentHome> {
       final result = await Supabase.instance.client.rpc('redeem_institution_invite', params: {'p_code': code});
       final role = (result is Map ? result['role'] : null)?.toString() ?? 'member';
       await _syncProfileToCloud();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Kuruma başarıyla katıldın. Rolün: ${role == 'coach' ? 'Koç' : 'Öğrenci'}')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Kuruma başarıyla katıldın. Rolün: ${role == 'coach' ? 'Koç' : role == 'parent' ? 'Veli' : 'Öğrenci'}')));
     } on PostgrestException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Davet kodu kullanılamadı: ${e.message}')));
     } finally {
