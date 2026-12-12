@@ -681,7 +681,10 @@ class _StudentHomeState extends State<StudentHome> {
         ),
       ),
     );
-    if (choice != null && mounted) setState(() => tab = choice);
+    if (choice != null && mounted) {
+      setState(() => tab = choice);
+      if (choice == 8) await _loadStudentExamStructures();
+    }
   }
 
   Future<void> _loadCoachStudents() async {
