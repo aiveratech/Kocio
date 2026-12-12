@@ -8,11 +8,8 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {
-    await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
-  });
-
-  setUp(() {
     SharedPreferences.setMockInitialValues({});
+    await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
   });
 
   testWidgets('KOCIO açılış ekranı temel gezinmeyi gösterir', (tester) async {
