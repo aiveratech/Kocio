@@ -901,6 +901,37 @@ class _StudentHomeState extends State<StudentHome> {
     // Persist generated IDs for legacy records once so they remain stable
     // across restarts and cannot create duplicate cloud rows on each sync.
     if (needsStableIdMigration) await _save();
+
+    // Load the authenticated user's cloud profile before showing the dashboard.
+    // Local demo defaults must never mask a real account profile.
+    if (user != null && supabaseConfigured) {
+      try {
+        final remote = await Supabase.instance.client
+            .from('profiles')
+            .select('display_name, exam_goal, target_note')
+            .eq('id', user.id)
+            .maybeSingle();
+        if (remote != null && mounted) {
+          setState(() {
+            final remoteName = (remote['display_name'] ?? '').toString().trim();
+            final remoteGoal = (remote['exam_goal'] ?? '').toString().trim();
+            final remoteTarget = (remote['target_note'] ?? '').toString().trim();
+            if (remoteName.isNotEmpty) student = remoteName;
+            if (remoteGoal.isNotEmpty) {
+              examGoal = remoteGoal;
+              if (examGoals.length == 1 && examGoals.first == 'KPSS') {
+                examGoals = [remoteGoal];
+              }
+            }
+            if (remoteTarget.isNotEmpty) targetNote = remoteTarget;
+          });
+        }
+      } on PostgrestException catch (e) {
+        debugPrint('KOCIO profile load failed: ${e.message}');
+      } catch (e) {
+        debugPrint('KOCIO profile load failed: $e');
+      }
+    }
   }
   Future<void> _save() async {
     final p = await SharedPreferences.getInstance();
@@ -1350,12 +1381,30 @@ class _StudentHomeState extends State<StudentHome> {
 
 
   Future<void> _openParentReports() async {
-    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Veli raporlarını görmek için giriş yapmalısın.')));
+    final client = supabaseConfigured ? Supabase.instance.client : null;
+    final user = client?.auth.currentUser;
+    if (client == null || user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Veli raporlarını görmek için veli hesabınla giriş yapmalısın.')));
       return;
     }
     try {
-      final response = await Supabase.instance.client.rpc('get_guardian_student_reports');
+      final parentMembership = await client
+          .from('memberships')
+          .select('id')
+          .eq('user_id', user.id)
+          .eq('role', 'parent')
+          .eq('status', 'active')
+          .limit(1);
+      if ((parentMembership as List).isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Bu hesap öğrenci hesabı. Veli raporları için ayrı bir veli hesabı ve kurum eşleştirmesi gerekir.'),
+            duration: Duration(seconds: 4),
+          ));
+        }
+        return;
+      }
+      final response = await client.rpc('get_guardian_student_reports');
       final reports = List<Map<String, dynamic>>.from((response as List).map((row) => Map<String, dynamic>.from(row as Map)));
       if (!mounted) return;
       if (reports.isEmpty) {
