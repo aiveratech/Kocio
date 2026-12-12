@@ -105,12 +105,17 @@ class FocusSession {
 }
 
 class WeekPlanEntry {
-  WeekPlanEntry(this.day, this.subject, this.task, this.minutes, {this.done = false});
+  WeekPlanEntry(this.day, this.subject, this.task, this.minutes, {this.done = false, String? id})
+      : id = id ?? DateTime.now().microsecondsSinceEpoch.toString();
+  final String id;
   String day, subject, task;
   int minutes;
   bool done;
-  Map<String, dynamic> toJson() => {'day': day, 'subject': subject, 'task': task, 'minutes': minutes, 'done': done};
-  factory WeekPlanEntry.fromJson(Map<String, dynamic> j) => WeekPlanEntry(j['day'], j['subject'], j['task'], j['minutes'], done: j['done'] ?? false);
+  Map<String, dynamic> toJson() => {'id': id, 'day': day, 'subject': subject, 'task': task, 'minutes': minutes, 'done': done};
+  factory WeekPlanEntry.fromJson(Map<String, dynamic> j) => WeekPlanEntry(
+    j['day'], j['subject'], j['task'], j['minutes'],
+    done: j['done'] ?? false, id: j['id']?.toString(),
+  );
 }
 
 class CoachFeedback {
@@ -1437,13 +1442,76 @@ class _StudentHomeState extends State<StudentHome> {
       );
       examMap['${exam.name}|${exam.date}|${exam.correct}|${exam.wrong}|${exam.empty}'] = exam;
     }
+    final remoteWeekPlan = await client.from('week_plan_entries')
+        .select('client_key,day,subject,task,minutes,done')
+        .eq('student_user_id', user.id);
+    final weekPlanMap = <String, WeekPlanEntry>{
+      for (final entry in weekPlan) entry.id: entry,
+    };
+    for (final row in remoteWeekPlan) {
+      final key = (row['client_key'] ?? '').toString();
+      if (key.isEmpty) continue;
+      weekPlanMap[key] = WeekPlanEntry(
+        row['day'] as String,
+        row['subject'] as String,
+        row['task'] as String,
+        (row['minutes'] as num).toInt(),
+        done: row['done'] == true,
+        id: key,
+      );
+    }
     if (!mounted) return;
     setState(() {
       topics = topicMap.values.toList();
       tasks = taskMap.values.toList();
       exams = examMap.values.toList()
         ..sort((a, b) => b.date.compareTo(a.date));
+      weekPlan = weekPlanMap.values.toList();
     });
+  }
+
+  Future<void> _syncWeekPlanToCloud() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (!supabaseConfigured || user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Önce KOCIO hesabına giriş yapmalısın.')),
+      );
+      return;
+    }
+    if (weekPlan.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Eşitlenecek haftalık görev bulunmuyor.')),
+      );
+      return;
+    }
+    try {
+      await client.from('week_plan_entries').upsert(
+        weekPlan.map((entry) => {
+          'student_user_id': user.id,
+          'client_key': entry.id,
+          'day': entry.day,
+          'subject': entry.subject,
+          'task': entry.task,
+          'minutes': entry.minutes,
+          'done': entry.done,
+        }).toList(),
+        onConflict: 'student_user_id,client_key',
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${weekPlan.length} haftalık görev bulutla eşitlendi.')),
+        );
+      }
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Haftalık plan eşitleme başarısız: ${e.message}')),
+      );
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Haftalık plan eşitlenemedi. Supabase 0009 migration dosyasını kontrol et.')),
+      );
+    }
   }
 
   Future<void> _syncExamsToCloud() async {
@@ -2063,6 +2131,12 @@ class _StudentHomeState extends State<StudentHome> {
         onPressed: _generateSmartPlan,
         icon: const Icon(Icons.auto_awesome),
         label: const Text('Eksik konularımdan akıllı plan oluştur'),
+      ),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: _syncWeekPlanToCloud,
+        icon: const Icon(Icons.cloud_sync_outlined),
+        label: const Text('Haftalık programı bulutla eşitle'),
       ),
       const SizedBox(height: 8),
       FilledButton.icon(onPressed: _addWeekEntry, icon: const Icon(Icons.add), label: const Text('Güne görev ekle')),
