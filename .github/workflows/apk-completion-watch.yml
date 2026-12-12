@@ -1,0 +1,64 @@
+name: KOCIO APK Completion Watch
+
+on:
+  workflow_run:
+    workflows:
+      - KOCIO Flutter Android APK
+    types:
+      - completed
+    branches:
+      - flutter-mobile
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify completed APK build and publish result
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const artifacts = await github.rest.actions.listWorkflowRunArtifacts({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              run_id: run.id,
+              per_page: 100
+            });
+            const apk = artifacts.data.artifacts.find(
+              item => item.name === 'KOCIO-Flutter-Android-release' && !item.expired
+            );
+            const runUrl = run.html_url;
+            const lines = [
+              '# KOCIO Android APK build result',
+              '',
+              `- Source workflow: [${run.name} #${run.run_number}](${runUrl})`,
+              `- Branch: ${run.head_branch}`,
+              `- Commit: \`${run.head_sha}\``,
+              `- Build conclusion: **${run.conclusion}**`
+            ];
+            if (run.conclusion === 'success' && apk) {
+              lines.push(
+                '',
+                '## APK verified',
+                `- Artifact: **${apk.name}**`,
+                `- Size: ${(apk.size_in_bytes / 1024 / 1024).toFixed(2)} MB`,
+                `- [Open artifact download page](${runUrl}#artifacts)`,
+                '',
+                'The release APK artifact exists and has not expired.'
+              );
+            } else {
+              lines.push(
+                '',
+                '## APK not verified',
+                run.conclusion !== 'success'
+                  ? 'The build failed or was cancelled. Open the source workflow run and inspect the failed job.'
+                  : 'The build reported success, but the expected APK artifact was not found or has expired.',
+                `[Open workflow logs](${runUrl})`
+              );
+              core.setFailed('APK build did not produce a verified release artifact.');
+            }
+            await core.summary.addRaw(lines.join('\n')).write();
