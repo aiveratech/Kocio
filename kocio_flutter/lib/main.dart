@@ -338,11 +338,57 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
   }
 }
 
-class KocioPlatformAdminHome extends StatelessWidget {
+class KocioPlatformAdminHome extends StatefulWidget {
   const KocioPlatformAdminHome({super.key});
+  @override
+  State<KocioPlatformAdminHome> createState() => _KocioPlatformAdminHomeState();
+}
+
+class _KocioPlatformAdminHomeState extends State<KocioPlatformAdminHome> {
+  late Future<Map<String, dynamic>> overview;
+
+  @override
+  void initState() {
+    super.initState();
+    overview = _loadOverview();
+  }
+
+  Future<Map<String, dynamic>> _loadOverview() async {
+    final result = await Supabase.instance.client.rpc('get_platform_admin_overview');
+    if (result is Map) return Map<String, dynamic>.from(result);
+    throw const FormatException('Platform overview response is invalid.');
+  }
+
+  void _refresh() {
+    setState(() => overview = _loadOverview());
+  }
 
   Future<void> _signOut(BuildContext context) async {
     await Supabase.instance.client.auth.signOut();
+  }
+
+  Widget _metric(String label, String key, IconData icon, Map<String, dynamic> data) {
+    final value = data[key] ?? 0;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(13),
+        child: Row(children: [
+          CircleAvatar(
+            backgroundColor: blue.withValues(alpha: .10),
+            child: Icon(icon, color: blue, size: 20),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: const TextStyle(color: Colors.blueGrey, fontSize: 11)),
+              const SizedBox(height: 3),
+              Text('$value', style: const TextStyle(color: navy, fontSize: 22, fontWeight: FontWeight.w900)),
+            ],
+          )),
+        ]),
+      ),
+    );
   }
 
   Widget _adminTile(IconData icon, String title, String subtitle) => Card(
@@ -365,6 +411,11 @@ class KocioPlatformAdminHome extends StatelessWidget {
       foregroundColor: Colors.white,
       title: const Text('KOCIO Sistem Yönetimi'),
       actions: [
+        IconButton(
+          tooltip: 'Verileri yenile',
+          onPressed: _refresh,
+          icon: const Icon(Icons.refresh),
+        ),
         IconButton(
           tooltip: 'Güvenli çıkış',
           onPressed: () => _signOut(context),
@@ -401,6 +452,54 @@ class KocioPlatformAdminHome extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
+        const Text('PLATFORM ÖZETİ', style: TextStyle(color: navy, fontWeight: FontWeight.w900, letterSpacing: .8)),
+        const SizedBox(height: 8),
+        FutureBuilder<Map<String, dynamic>>(
+          future: overview,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+            if (snapshot.hasError) {
+              return Card(child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Platform verileri yüklenemedi.', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  Text(snapshot.error.toString(), style: const TextStyle(color: Colors.blueGrey, fontSize: 11)),
+                  Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                    onPressed: _refresh,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Tekrar dene'),
+                  )),
+                ]),
+              ));
+            }
+            final data = snapshot.data ?? const <String, dynamic>{};
+            return Column(children: [
+              Row(children: [
+                Expanded(child: _metric('Toplam hesap', 'total_users', Icons.people_alt_outlined, data)),
+                Expanded(child: _metric('Aktif kurum', 'active_institutions', Icons.apartment, data)),
+              ]),
+              Row(children: [
+                Expanded(child: _metric('Öğrenci', 'active_students', Icons.school_outlined, data)),
+                Expanded(child: _metric('Koç', 'active_coaches', Icons.workspace_premium_outlined, data)),
+              ]),
+              Row(children: [
+                Expanded(child: _metric('Veli', 'active_parents', Icons.family_restroom, data)),
+                Expanded(child: _metric('Koç ataması', 'active_coach_assignments', Icons.assignment_ind_outlined, data)),
+              ]),
+              Row(children: [
+                Expanded(child: _metric('Kurum yöneticisi', 'institution_admins', Icons.admin_panel_settings_outlined, data)),
+                Expanded(child: _metric('Denetim kaydı', 'audit_events', Icons.fact_check_outlined, data)),
+              ]),
+            ]);
+          },
+        ),
+        const SizedBox(height: 12),
         const Text('YÖNETİM MERKEZİ', style: TextStyle(color: navy, fontWeight: FontWeight.w900, letterSpacing: .8)),
         const SizedBox(height: 8),
         _adminTile(Icons.apartment, 'Kurumlar', 'Kurum kayıtları, onay ve erişim yönetimi'),
@@ -411,8 +510,6 @@ class KocioPlatformAdminHome extends StatelessWidget {
         _adminTile(Icons.menu_book_outlined, 'Sınav ve içerik yönetimi', 'Sınav katalogları ve eğitim içerikleri'),
         _adminTile(Icons.support_agent, 'Destek merkezi', 'Destek talepleri ve kullanıcı bildirimleri'),
         _adminTile(Icons.security, 'Güvenlik ve işlem kayıtları', 'Yönetici işlemleri ve denetim izi'),
-        const SizedBox(height: 12),
-        const Text('Yönetim modülleri kademeli olarak etkinleştirilecektir. Bu ekranda henüz bağlanmamış modüller işlem yapmaz.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
       ],
     ),
   );
