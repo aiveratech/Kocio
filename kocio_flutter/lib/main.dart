@@ -588,6 +588,48 @@ class _KocioPlatformInstitutionsScreenState extends State<KocioPlatformInstituti
     }
   }
 
+
+  Future<void> _createAdminInvite(Map<String, dynamic> item) async {
+    if (item['status'] != 'active') {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Askıdaki kurum için yönetici daveti oluşturulamaz.')));
+      return;
+    }
+    try {
+      final code = await Supabase.instance.client.rpc(
+        'create_platform_admin_institution_admin_invite',
+        params: {'p_institution_id': item['id']},
+      );
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Kurum yöneticisi daveti hazır'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${item['name']} kurumuna yönetici daveti oluşturuldu.'),
+            const SizedBox(height: 12),
+            SelectableText(code.toString(), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 1.5, color: navy)),
+            const SizedBox(height: 8),
+            const Text('Bu kod 7 gün geçerlidir ve yalnızca bir kez kullanılabilir. Kodu güvenli şekilde davet edeceğin kişiyle paylaş.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Kapat')),
+            FilledButton.icon(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: code.toString()));
+                Navigator.pop(dialogContext);
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Davet kodu kopyalandı.')));
+              },
+              icon: const Icon(Icons.copy),
+              label: const Text('Kodu kopyala'),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Yönetici daveti oluşturulamadı: $error')));
+    }
+  }
+
   Future<void> _changeInstitutionStatus(Map<String, dynamic> item) async {
     final currentlyActive = item['status'] == 'active';
     final nextStatus = currentlyActive ? 'suspended' : 'active';
@@ -768,12 +810,19 @@ class _KocioPlatformInstitutionsScreenState extends State<KocioPlatformInstituti
                         _count('Veli', item['parent_count']),
                       ]),
                       const SizedBox(height: 10),
-                      Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                      Wrap(alignment: WrapAlignment.end, spacing: 6, children: [
+                        TextButton.icon(
+                          onPressed: isActive ? () => _createAdminInvite(item) : null,
+                          icon: const Icon(Icons.person_add_alt_1),
+                          label: const Text('Yönetici daveti'),
+                        ),
+                        TextButton.icon(
                         onPressed: () => _changeInstitutionStatus(item),
                         icon: Icon(isActive ? Icons.pause_circle_outline : Icons.play_circle_outline),
                         label: Text(isActive ? 'Kurumu askıya al' : 'Yeniden etkinleştir'),
                         style: TextButton.styleFrom(foregroundColor: isActive ? Colors.deepOrange : Colors.green.shade700),
-                      )),
+                      ),
+                      ]),
                     ]),
                   ),
                 );
