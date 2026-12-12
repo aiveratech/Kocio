@@ -24,8 +24,15 @@ void main() {
     await tester.pumpWidget(const KocioApp());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Planım'));
+    await tester.tap(find.text('Diğer'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Haftalık program'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Eksik konularımdan akıllı plan oluştur'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Eksik konularımdan akıllı plan oluştur'));
     await tester.pumpAndSettle();
 
