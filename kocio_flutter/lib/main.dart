@@ -787,7 +787,7 @@ class _StudentHomeState extends State<StudentHome> {
           const SizedBox(width: 12),
           const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('KOCIO', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1, color: navy)), Text('Öğrenci çalışma merkezi', style: TextStyle(fontSize: 11, color: Colors.blueGrey))]),
         ]),
-        actions: [IconButton(tooltip: 'KOCIO hesabı', onPressed: () => showDialog<void>(context: context, builder: (_) => AccountAccessDialog(onAuthenticated: _syncProfileToCloud, onSignedOut: _handleSignedOut)), icon: const Icon(Icons.account_circle_outlined)), IconButton(tooltip: 'Profil ve hedefler', onPressed: _editProfile, icon: const Icon(Icons.edit_outlined))],
+        actions: [IconButton(tooltip: 'Veli paneli', onPressed: _openParentReports, icon: const Icon(Icons.family_restroom_outlined)), IconButton(tooltip: 'KOCIO hesabı', onPressed: () => showDialog<void>(context: context, builder: (_) => AccountAccessDialog(onAuthenticated: _syncProfileToCloud, onSignedOut: _handleSignedOut)), icon: const Icon(Icons.account_circle_outlined)), IconButton(tooltip: 'Profil ve hedefler', onPressed: _editProfile, icon: const Icon(Icons.edit_outlined))],
       ),
       body: SafeArea(child: loaded ? pages[tab] : const Center(child: CircularProgressIndicator())),
       bottomNavigationBar: NavigationBar(
@@ -1047,6 +1047,63 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+
+  Future<void> _openParentReports() async {
+    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Veli raporlarını görmek için giriş yapmalısın.')));
+      return;
+    }
+    try {
+      final response = await Supabase.instance.client.rpc('get_guardian_student_reports');
+      final reports = List<Map<String, dynamic>>.from((response as List).map((row) => Map<String, dynamic>.from(row as Map)));
+      if (!mounted) return;
+      if (reports.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Hesabına henüz öğrenci eşleştirilmemiş. Kurum yöneticisinden eşleştirme iste.')));
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Veli paneli · Öğrenci raporları'),
+          content: SizedBox(
+            width: 520,
+            child: ListView(
+              shrinkWrap: true,
+              children: reports.map((report) {
+                final exams = List<Map<String, dynamic>>.from((report['exams'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+                final topics = List<Map<String, dynamic>>.from((report['topics'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+                final tasks = List<Map<String, dynamic>>.from((report['tasks'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+                final weeks = List<Map<String, dynamic>>.from((report['week_plan'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+                final focus = List<Map<String, dynamic>>.from((report['focus_sessions'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+                final totalFocus = focus.fold<int>(0, (sum, row) => sum + ((row['minutes'] as num?)?.toInt() ?? 0));
+                return Card(
+                  child: ExpansionTile(
+                    leading: const Icon(Icons.school_outlined, color: blue),
+                    title: Text((report['student_name'] ?? 'Öğrenci').toString(), style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                    subtitle: Text('Hedef: ${report['exam_goal'] ?? 'Belirtilmedi'} · Deneme: ${exams.length} · Odak: ${totalFocus} dk'),
+                    children: [
+                      if ((report['target_note'] as String?)?.isNotEmpty == true)
+                        ListTile(title: const Text('Öğrenci hedefi'), subtitle: Text(report['target_note'] as String)),
+                      ListTile(title: const Text('Deneme sonuçları'), subtitle: Text(exams.isEmpty ? 'Henüz deneme kaydı yok.' : exams.take(5).map((e) => '${e['name'] ?? 'Deneme'} · ${e['correct'] ?? 0}D ${e['wrong'] ?? 0}Y · ${e['taken_at'] ?? ''}'.trim()).join('\n'))),
+                      ListTile(title: const Text('Konu ilerlemesi'), subtitle: Text(topics.isEmpty ? 'Henüz konu kaydı yok.' : topics.take(12).map((e) => '${e['subject']}: ${e['topic']} · %${e['percent'] ?? 0}').join('\n'))),
+                      ListTile(title: const Text('Çalışma görevleri'), subtitle: Text(tasks.isEmpty ? 'Görev kaydı yok.' : tasks.take(10).map((e) => '${e['title']} · ${e['subject']} · ${e['minutes']} dk').join('\n'))),
+                      ListTile(title: const Text('Haftalık program'), subtitle: Text(weeks.isEmpty ? 'Program kaydı yok.' : weeks.take(10).map((e) => '${e['day']} · ${e['subject']} · ${e['task']} · ${e['done'] == true ? 'Tamamlandı' : 'Bekliyor'}').join('\n'))),
+                      ListTile(title: const Text('Odak çalışmaları'), subtitle: Text(focus.isEmpty ? 'Odak kaydı yok.' : '${focus.length} oturum · toplam ${totalFocus} dakika')),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Kapat'))],
+        ),
+      );
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Veli raporları açılamadı: ${e.message}')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Veli raporları alınamadı. Bağlantını kontrol et.')));
+    }
+  }
 
   Future<void> _assignGuardianStudent() async {
     if (adminInstitutionId == null || institutionParents.isEmpty || institutionStudents.isEmpty) {
