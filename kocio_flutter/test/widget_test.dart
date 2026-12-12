@@ -55,4 +55,21 @@ void main() {
     );
     expect(find.text('Koçumla sohbet'), findsOneWidget);
   });
+
+  testWidgets('Günlük hatırlatıcı ayarı görünür', (tester) async {
+    await tester.pumpWidget(const KocioApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Diğer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Odak sayacı'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Günlük çalışma hatırlatıcı'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Günlük çalışma hatırlatıcı'), findsOneWidget);
+  });
 }

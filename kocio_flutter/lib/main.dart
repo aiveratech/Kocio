@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
 
 const navy = Color(0xFF102B54);
 const blue = Color(0xFF1677FF);
@@ -19,8 +22,66 @@ const supabaseAnonKey = String.fromEnvironment(
 );
 bool get supabaseConfigured => supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
 
+final _notificationPlugin = FlutterLocalNotificationsPlugin();
+
+Future<void> _initializeNotifications() async {
+  try {
+    tzdata.initializeTimeZones();
+    try {
+      tz.setLocalLocation(tz.getLocation('Europe/Istanbul'));
+    } catch (_) {
+      tz.setLocalLocation(tz.UTC);
+    }
+    const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const initializationSettings = InitializationSettings(android: androidSettings);
+    await _notificationPlugin.initialize(initializationSettings);
+    await _notificationPlugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+        ?.requestNotificationsPermission();
+  } catch (_) {
+    // Tests and unsupported platforms may not expose notification channels.
+  }
+}
+
+Future<void> _scheduleDailyReminder(int hour, int minute) async {
+  try {
+    await _notificationPlugin.cancel(1001);
+    var scheduled = tz.TZDateTime(
+      tz.local,
+      tz.TZDateTime.now(tz.local).year,
+      tz.TZDateTime.now(tz.local).month,
+      tz.TZDateTime.now(tz.local).day,
+      hour,
+      minute,
+    );
+    if (scheduled.isBefore(tz.TZDateTime.now(tz.local))) {
+      scheduled = scheduled.add(const Duration(days: 1));
+    }
+    await _notificationPlugin.zonedSchedule(
+      1001,
+      'KOCIO çalışma zamanı',
+      'Bugünkü konu ve deneme hedeflerine bir adım daha yaklaş.',
+      scheduled,
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'kocio_daily',
+          'Günlük çalışma hatırlatıcıları',
+          channelDescription: 'KOCIO çalışma ve tekrar hatırlatıcıları',
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+      ),
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      matchDateTimeComponents: DateTimeComponents.time,
+    );
+  } catch (_) {
+    // Scheduling is unavailable on unsupported platforms or test hosts.
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await _initializeNotifications();
   if (supabaseConfigured) {
     await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
   }
@@ -364,6 +425,9 @@ class _StudentHomeState extends State<StudentHome> {
   bool focusRunning = false;
   Timer? focusTicker;
   int weeklyGoalHours = 24;
+  bool dailyReminderEnabled = false;
+  int dailyReminderHour = 20;
+  int dailyReminderMinute = 0;
   List<FocusSession> focusSessions = [];
   List<WeekPlanEntry> weekPlan = [];
   String selectedDay = 'Pazartesi';
@@ -388,7 +452,7 @@ class _StudentHomeState extends State<StudentHome> {
       'student', 'studentId', 'institutionName', 'coachName', 'examGoal',
       'examGoals', 'targetNote', 'tasks', 'notes', 'coachingHistory',
       'coachAgenda', 'coachFeedbacks', 'coachAssignments', 'exams', 'topics',
-      'weeklyGoalHours', 'focusSessions', 'weekPlan',
+      'weeklyGoalHours', 'dailyReminderEnabled', 'dailyReminderHour', 'dailyReminderMinute', 'focusSessions', 'weekPlan',
     ]) {
       await p.remove(key);
     }
@@ -413,6 +477,9 @@ class _StudentHomeState extends State<StudentHome> {
       focusSessions = [];
       weekPlan = [];
       weeklyGoalHours = 24;
+      dailyReminderEnabled = false;
+      dailyReminderHour = 20;
+      dailyReminderMinute = 0;
       tab = 0;
       focusRunning = false;
       focusSeconds = 25 * 60;
@@ -468,6 +535,9 @@ class _StudentHomeState extends State<StudentHome> {
       final tp = p.getString('topics');
       if (tp != null) topics = (jsonDecode(tp) as List).map((x) => TopicProgress.fromJson(x)).toList();
       weeklyGoalHours = p.getInt('weeklyGoalHours') ?? weeklyGoalHours;
+      dailyReminderEnabled = p.getBool('dailyReminderEnabled') ?? false;
+      dailyReminderHour = (p.getInt('dailyReminderHour') ?? 20).clamp(0, 23).toInt();
+      dailyReminderMinute = (p.getInt('dailyReminderMinute') ?? 0).clamp(0, 59).toInt();
       final fs = p.getString('focusSessions');
       if (fs != null) focusSessions = (jsonDecode(fs) as List).map((x) {
         final sessionJson = Map<String, dynamic>.from(x);
@@ -502,6 +572,9 @@ class _StudentHomeState extends State<StudentHome> {
     await p.setString('exams', jsonEncode(exams.map((e) => e.toJson()).toList()));
     await p.setString('topics', jsonEncode(topics.map((e) => e.toJson()).toList()));
     await p.setInt('weeklyGoalHours', weeklyGoalHours);
+    await p.setBool('dailyReminderEnabled', dailyReminderEnabled);
+    await p.setInt('dailyReminderHour', dailyReminderHour);
+    await p.setInt('dailyReminderMinute', dailyReminderMinute);
     await p.setString('focusSessions', jsonEncode(focusSessions.map((e) => e.toJson()).toList()));
     await p.setString('weekPlan', jsonEncode(weekPlan.map((e) => e.toJson()).toList()));
   }
@@ -3439,6 +3512,65 @@ class _StudentHomeState extends State<StudentHome> {
     controller.dispose();
   }
 
+  Future<void> _editDailyReminder() async {
+    var hour = dailyReminderHour;
+    var minute = dailyReminderMinute;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Günlük çalışma hatırlatıcı'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Her gün seçtiğin saatte KOCIO çalışma hatırlatıcısı gönderilir.', style: TextStyle(color: Colors.blueGrey)),
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: () async {
+                final picked = await showTimePicker(
+                  context: dialogContext,
+                  initialTime: TimeOfDay(hour: hour, minute: minute),
+                );
+                if (picked != null) setDialogState(() {
+                  hour = picked.hour;
+                  minute = picked.minute;
+                });
+              },
+              icon: const Icon(Icons.schedule),
+              label: Text('${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}'),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Kaydet')),
+          ],
+        ),
+      ),
+    );
+    if (ok == true && mounted) {
+      setState(() {
+        dailyReminderHour = hour;
+        dailyReminderMinute = minute;
+        dailyReminderEnabled = true;
+      });
+      await _scheduleDailyReminder(hour, minute);
+      await _save();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Günlük hatırlatıcı ${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')} saatine ayarlandı.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _toggleDailyReminder(bool enabled) async {
+    setState(() => dailyReminderEnabled = enabled);
+    if (enabled) {
+      await _scheduleDailyReminder(dailyReminderHour, dailyReminderMinute);
+    } else {
+      await _notificationPlugin.cancel(1001);
+    }
+    await _save();
+  }
+
   Widget _focus() => ListView(padding: const EdgeInsets.all(20), children: [
     _sectionTitle('Odaklanma zamanı'),
     Align(alignment: Alignment.centerRight, child: TextButton.icon(
@@ -3463,6 +3595,19 @@ class _StudentHomeState extends State<StudentHome> {
     ]))),
     const SizedBox(height: 14),
     Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Haftalık odak hedefi', style: TextStyle(fontWeight: FontWeight.w800, color: navy)), TextButton(onPressed: _editWeeklyGoal, child: const Text('Düzenle'))]), Text('${(weeklyFocusMinutes / 60).toStringAsFixed(1)} / $weeklyGoalHours saat', style: const TextStyle(color: blue, fontWeight: FontWeight.w900, fontSize: 20)), const SizedBox(height: 8), LinearProgressIndicator(value: (weeklyFocusMinutes / (weeklyGoalHours * 60)).clamp(0, 1).toDouble(), minHeight: 8), const SizedBox(height: 6), Text('Son 7 günde tamamlanan odak oturumları: ${focusSessions.where((e) { final d = DateTime.tryParse(e.date); return d != null && DateTime.now().difference(d).inDays < 7 && !d.isAfter(DateTime.now()); }).length}', style: const TextStyle(color: Colors.blueGrey, fontSize: 12))]))),
+    const SizedBox(height: 14),
+    Card(
+      child: SwitchListTile(
+        value: dailyReminderEnabled,
+        onChanged: _toggleDailyReminder,
+        secondary: const Icon(Icons.notifications_active_outlined, color: blue),
+        title: const Text('Günlük çalışma hatırlatıcısı', style: TextStyle(color: navy, fontWeight: FontWeight.w800)),
+        subtitle: Text(dailyReminderEnabled
+            ? 'Her gün ${dailyReminderHour.toString().padLeft(2, '0')}:${dailyReminderMinute.toString().padLeft(2, '0')}'
+            : 'Hatırlatıcı kapalı'),
+        trailing: TextButton(onPressed: _editDailyReminder, child: const Text('Saat')),
+      ),
+    ),
     _sectionTitle('Odak geçmişim'),
     if (focusSessions.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(14), child: Text('Henüz tamamlanmış odak oturumu yok.'))),
     ...focusSessions.take(8).map((e) => Card(child: ListTile(leading: const Icon(Icons.check_circle, color: blue), title: Text('${e.minutes} dakika odak çalışması'), subtitle: Text(e.date.replaceFirst('T', ' ').substring(0, 16))))),

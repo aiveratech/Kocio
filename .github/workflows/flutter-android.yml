@@ -36,6 +36,8 @@ jobs:
           root = '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
           if 'android.permission.INTERNET' not in s:
               s = s.replace(root, root + nl + '    <uses-permission android:name="android.permission.INTERNET" />', 1)
+          if 'android.permission.POST_NOTIFICATIONS' not in s:
+              s = s.replace(root, root + nl + '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />', 1)
           main = '            <intent-filter>' + nl + '                <action android:name="android.intent.action.MAIN"/>'
           deeplink = ('            <intent-filter>' + nl
               + '                <action android:name="android.intent.action.VIEW" />' + nl
