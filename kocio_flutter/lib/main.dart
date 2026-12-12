@@ -315,6 +315,9 @@ class _StudentHomeState extends State<StudentHome> {
   List<Map<String, dynamic>> examCatalog = [];
   bool examCatalogLoading = false;
   String? examCatalogError;
+  bool examStructureLoading = false;
+  String? examStructureError;
+  List<Map<String, dynamic>> studentExamStructures = [];
   String targetNote = 'Hedefini belirle';
   List<StudyTask> tasks = [
     StudyTask('Paragrafta anlam', 'Türkçe', 40, done: true),
@@ -600,7 +603,7 @@ class _StudentHomeState extends State<StudentHome> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [_dashboard(), _plan(), _analysis(), _notes(), _topics(), _focus(), _weeklyPlanner(), _coachPreview()];
+    final pages = [_dashboard(), _plan(), _analysis(), _notes(), _topics(), _focus(), _weeklyPlanner(), _coachPreview(), _examProgram()];
     return Scaffold(
       appBar: AppBar(
         title: Row(children: [
@@ -634,6 +637,14 @@ class _StudentHomeState extends State<StudentHome> {
         child: Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
+            ListTile(
+              minVerticalPadding: 14,
+              leading: const CircleAvatar(backgroundColor: Color(0xFFE8F0FF), child: Icon(Icons.school_outlined, color: blue)),
+              title: const Text('Sınav programım', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: const Text('Hedef sınavların, oturumlar, dersler ve konular'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.pop(sheetContext, 8),
+            ),
             ListTile(
               minVerticalPadding: 14,
               leading: const CircleAvatar(backgroundColor: Color(0xFFE8F0FF), child: Icon(Icons.calendar_view_week, color: blue)),
@@ -1651,6 +1662,159 @@ class _StudentHomeState extends State<StudentHome> {
       );
     }
   }
+
+  Future<void> _loadStudentExamStructures() async {
+    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) {
+      if (mounted) setState(() => examStructureError = 'Sınav programını buluttan görüntülemek için KOCIO hesabına giriş yap.');
+      return;
+    }
+    if (mounted) setState(() { examStructureLoading = true; examStructureError = null; });
+    try {
+      final client = Supabase.instance.client;
+      final userId = client.auth.currentUser!.id;
+      final profileRows = await client.from('student_exam_profiles')
+          .select('exam_id,is_primary,exam_catalog(id,code,name,category,education_level,description)')
+          .eq('student_user_id', userId);
+      final structures = <Map<String, dynamic>>[];
+      for (final raw in List<Map<String, dynamic>>.from(profileRows)) {
+        final catalogValue = raw['exam_catalog'];
+        if (catalogValue is! Map) continue;
+        final catalog = Map<String, dynamic>.from(catalogValue);
+        final examId = catalog['id'].toString();
+        final sessionsRaw = await client.from('exam_sessions')
+            .select('id,code,name,duration_minutes,question_count,valid_from,valid_until')
+            .eq('exam_id', examId).eq('is_active', true).order('sort_order');
+        final subjectsRaw = await client.from('exam_subjects')
+            .select('id,code,name,question_count,session_id')
+            .eq('exam_id', examId).eq('is_active', true).order('sort_order');
+        final subjects = List<Map<String, dynamic>>.from(subjectsRaw);
+        for (final subject in subjects) {
+          final topicRows = await client.from('exam_topics')
+              .select('id,name,parent_topic_id')
+              .eq('subject_id', subject['id']).eq('is_active', true).order('sort_order');
+          subject['topics'] = List<Map<String, dynamic>>.from(topicRows);
+        }
+        structures.add({
+          ...catalog,
+          'is_primary': raw['is_primary'] == true,
+          'sessions': List<Map<String, dynamic>>.from(sessionsRaw),
+          'subjects': subjects,
+        });
+      }
+      structures.sort((a, b) => (a['is_primary'] == true ? 0 : 1).compareTo(b['is_primary'] == true ? 0 : 1));
+      if (mounted) setState(() => studentExamStructures = structures);
+    } on PostgrestException catch (e) {
+      if (mounted) setState(() => examStructureError = 'Sınav programı yüklenemedi: ${e.message}');
+    } catch (_) {
+      if (mounted) setState(() => examStructureError = 'Sınav programı alınamadı. Bağlantını kontrol et.');
+    } finally {
+      if (mounted) setState(() => examStructureLoading = false);
+    }
+  }
+
+  Widget _examProgram() => RefreshIndicator(
+    onRefresh: _loadStudentExamStructures,
+    child: ListView(padding: const EdgeInsets.all(16), children: [
+      Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [navy, blue], begin: Alignment.topLeft, end: Alignment.bottomRight),
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Icon(Icons.school_rounded, color: Colors.white, size: 30),
+          const SizedBox(height: 10),
+          const Text('SINAV PROGRAMIM', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1)),
+          const SizedBox(height: 5),
+          Text(examGoal, style: const TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 5),
+          Text('${examGoals.length} hedef sınav · ${studentExamStructures.length} bulut kaydı', style: const TextStyle(color: Colors.white70)),
+          const SizedBox(height: 12),
+          if (targetNote.isNotEmpty) Text(targetNote, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+        ]),
+      ),
+      const SizedBox(height: 14),
+      Row(children: [
+        const Expanded(child: Text('Hedef sınavlarım', style: TextStyle(color: navy, fontWeight: FontWeight.w900, fontSize: 17))),
+        IconButton(onPressed: _loadStudentExamStructures, tooltip: 'Yenile', icon: const Icon(Icons.refresh, color: blue)),
+        TextButton.icon(onPressed: _editProfile, icon: const Icon(Icons.edit_outlined, size: 17), label: const Text('Düzenle')),
+      ]),
+      if (examStructureLoading) const Padding(padding: EdgeInsets.all(22), child: Center(child: CircularProgressIndicator())),
+      if (examStructureError != null) Card(child: Padding(padding: const EdgeInsets.all(14), child: Text(examStructureError!, style: const TextStyle(color: Colors.blueGrey)))),
+      if (!examStructureLoading && studentExamStructures.isEmpty && examStructureError == null)
+        const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('Henüz buluta eşitlenmiş sınav bulunmuyor. Profilinden sınavlarını seçip KOCIO hesabına giriş yaptıktan sonra yenile.', style: TextStyle(color: Colors.blueGrey)))),
+      ...studentExamStructures.map((exam) {
+        final sessions = List<Map<String, dynamic>>.from(exam['sessions'] as List);
+        final subjects = List<Map<String, dynamic>>.from(exam['subjects'] as List);
+        return Card(
+          child: Padding(padding: const EdgeInsets.all(15), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(width: 42, height: 42, decoration: BoxDecoration(color: blue.withValues(alpha: .1), borderRadius: BorderRadius.circular(13)), child: const Icon(Icons.school_outlined, color: blue)),
+              const SizedBox(width: 11),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text((exam['name'] ?? '').toString(), style: const TextStyle(color: navy, fontWeight: FontWeight.w900, fontSize: 16)),
+                Text('${exam['category']} · ${exam['education_level']}', style: const TextStyle(color: Colors.blueGrey, fontSize: 11)),
+              ])),
+              if (exam['is_primary'] == true) const Chip(label: Text('Ana hedef'), visualDensity: VisualDensity.compact, labelStyle: TextStyle(color: navy, fontSize: 10)),
+            ]),
+            if ((exam['description'] ?? '').toString().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(exam['description'].toString(), style: const TextStyle(color: Colors.blueGrey, fontSize: 12)),
+            ],
+            const Divider(height: 22),
+            Row(children: [
+              Expanded(child: _examMetric(Icons.event_note_outlined, '${sessions.length}', 'Oturum')),
+              Expanded(child: _examMetric(Icons.menu_book_outlined, '${subjects.length}', 'Ders')),
+              Expanded(child: _examMetric(Icons.account_tree_outlined, '${subjects.fold<int>(0, (sum, subject) => sum + ((subject['topics'] as List?)?.length ?? 0))}', 'Konu')),
+            ]),
+            if (sessions.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Text('SINAV OTURUMLARI', style: TextStyle(color: blue, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: .5)),
+              ...sessions.map((session) => ListTile(
+                dense: true, contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.schedule_outlined, color: blue, size: 19),
+                title: Text(session['name'].toString(), style: const TextStyle(color: navy, fontWeight: FontWeight.w700)),
+                subtitle: Text([
+                  if (session['duration_minutes'] != null) '${session['duration_minutes']} dakika',
+                  if (session['question_count'] != null) '${session['question_count']} soru',
+                ].join(' · ')),
+              )),
+            ],
+            if (subjects.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              const Text('DERS VE KONU BAŞLIKLARI', style: TextStyle(color: blue, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: .5)),
+              ...subjects.map((subject) {
+                final subjectTopics = List<Map<String, dynamic>>.from(subject['topics'] as List);
+                return ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(left: 12, bottom: 8),
+                  leading: const Icon(Icons.menu_book_outlined, color: blue, size: 20),
+                  title: Text(subject['name'].toString(), style: const TextStyle(color: navy, fontWeight: FontWeight.w700)),
+                  subtitle: Text('${subjectTopics.length} konu${subject['question_count'] == null ? '' : ' · ${subject['question_count']} soru'}'),
+                  children: subjectTopics.isEmpty
+                      ? [const ListTile(dense: true, title: Text('Bu ders için konu başlığı henüz eklenmedi.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)))]
+                      : subjectTopics.map((topic) => ListTile(dense: true, visualDensity: VisualDensity.compact, leading: const Icon(Icons.circle, size: 7, color: blue), title: Text(topic['name'].toString(), style: const TextStyle(fontSize: 13)))).toList(),
+                );
+              }),
+            ],
+            if (sessions.isEmpty && subjects.isEmpty) const Padding(
+              padding: EdgeInsets.only(top: 10),
+              child: Text('Bu sınav için oturum, ders ve konu içerikleri henüz tanımlanmamış. Resmî kılavuz doğrulanmadan içerik veya puanlama kuralı gösterilmeyecek.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+            ),
+          ])),
+        );
+      }),
+      const SizedBox(height: 12),
+      OutlinedButton.icon(onPressed: _loadStudentExamStructures, icon: const Icon(Icons.cloud_sync_outlined), label: const Text('Sınav programını yenile')),
+    ]),
+  );
+
+  Widget _examMetric(IconData icon, String value, String label) => Column(children: [
+    Icon(icon, color: blue, size: 19),
+    const SizedBox(height: 4),
+    Text(value, style: const TextStyle(color: navy, fontSize: 17, fontWeight: FontWeight.w900)),
+    Text(label, style: const TextStyle(color: Colors.blueGrey, fontSize: 10)),
+  ]);
 
   Future<void> _syncProfileToCloud() async {
     if (!supabaseConfigured) return;
