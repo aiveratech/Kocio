@@ -552,6 +552,72 @@ class _KocioPlatformInstitutionsScreenState extends State<KocioPlatformInstituti
     throw const FormatException('Kurum listesi yanıtı geçersiz.');
   }
 
+
+  Future<void> _createInstitution() async {
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Yeni kurum oluştur'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 160,
+          decoration: const InputDecoration(labelText: 'Kurum adı', hintText: 'Örn. KOCIO Eğitim Kurumları'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('Oluştur')),
+        ],
+      ),
+    );
+    final cleanName = name?.trim() ?? '';
+    controller.dispose();
+    if (cleanName.isEmpty) return;
+    if (cleanName.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kurum adı en az 2 karakter olmalı.')));
+      return;
+    }
+    try {
+      await Supabase.instance.client.rpc('create_platform_admin_institution', params: {'p_name': cleanName});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kurum oluşturuldu.')));
+      _refresh();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Kurum oluşturulamadı: $error')));
+    }
+  }
+
+  Future<void> _changeInstitutionStatus(Map<String, dynamic> item) async {
+    final currentlyActive = item['status'] == 'active';
+    final nextStatus = currentlyActive ? 'suspended' : 'active';
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(currentlyActive ? 'Kurum askıya alınsın mı?' : 'Kurum yeniden etkinleştirilsin mi?'),
+        content: Text(currentlyActive
+          ? '${item['name']} kurumunun erişim durumu askıya alınacak. Bu işlem kurum üyeliklerini silmez.'
+          : '${item['name']} kurumunun durumu yeniden aktif yapılacak.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(currentlyActive ? 'Askıya al' : 'Etkinleştir')),
+        ],
+      ),
+    );
+    if (approved != true) return;
+    try {
+      await Supabase.instance.client.rpc('set_platform_admin_institution_status', params: {
+        'p_institution_id': item['id'],
+        'p_status': nextStatus,
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(currentlyActive ? 'Kurum askıya alındı.' : 'Kurum yeniden etkinleştirildi.')));
+      _refresh();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('İşlem tamamlanamadı: $error')));
+    }
+  }
+
   void _refresh() => setState(() => institutions = _loadInstitutions());
 
   String _dateLabel(dynamic value) {
@@ -578,6 +644,13 @@ class _KocioPlatformInstitutionsScreenState extends State<KocioPlatformInstituti
       actions: [
         IconButton(tooltip: 'Listeyi yenile', onPressed: _refresh, icon: const Icon(Icons.refresh)),
       ],
+    ),
+    floatingActionButton: FloatingActionButton.extended(
+      onPressed: _createInstitution,
+      backgroundColor: blue,
+      foregroundColor: Colors.white,
+      icon: const Icon(Icons.add_business),
+      label: const Text('Kurum oluştur'),
     ),
     body: FutureBuilder<List<Map<String, dynamic>>>(
       future: institutions,
@@ -694,6 +767,13 @@ class _KocioPlatformInstitutionsScreenState extends State<KocioPlatformInstituti
                         _count('Yönetici', item['admin_count']),
                         _count('Veli', item['parent_count']),
                       ]),
+                      const SizedBox(height: 10),
+                      Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                        onPressed: () => _changeInstitutionStatus(item),
+                        icon: Icon(isActive ? Icons.pause_circle_outline : Icons.play_circle_outline),
+                        label: Text(isActive ? 'Kurumu askıya al' : 'Yeniden etkinleştir'),
+                        style: TextButton.styleFrom(foregroundColor: isActive ? Colors.deepOrange : Colors.green.shade700),
+                      )),
                     ]),
                   ),
                 );
