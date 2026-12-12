@@ -102,7 +102,7 @@ class KocioApp extends StatelessWidget {
       appBarTheme: const AppBarTheme(backgroundColor: Colors.white, foregroundColor: navy, elevation: 0, centerTitle: false),
       cardTheme: CardThemeData(color: Colors.white, elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: const BorderSide(color: Color(0xFFE5EAF1)))),
     ),
-    home: const StudentHome(),
+    home: const KocioEntryGate(),
   );
 }
 
@@ -261,6 +261,200 @@ class CoachAssignment {
     );
   }
 }
+
+class KocioEntryGate extends StatefulWidget {
+  const KocioEntryGate({super.key});
+  @override
+  State<KocioEntryGate> createState() => _KocioEntryGateState();
+}
+class _KocioEntryGateState extends State<KocioEntryGate> {
+  StreamSubscription<AuthState>? subscription;
+  bool signedIn = supabaseConfigured && Supabase.instance.client.auth.currentSession != null;
+  @override
+  void initState() {
+    super.initState();
+    if (supabaseConfigured) subscription = Supabase.instance.client.auth.onAuthStateChange.listen((s) { if (mounted) setState(() => signedIn = s.session != null); });
+  }
+  @override
+  void dispose() { subscription?.cancel(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) => signedIn ? const StudentHome() : const KocioLoginScreen();
+}
+
+class KocioLoginScreen extends StatefulWidget {
+  const KocioLoginScreen({super.key});
+  @override
+  State<KocioLoginScreen> createState() => _KocioLoginScreenState();
+}
+class _KocioLoginScreenState extends State<KocioLoginScreen> {
+  final email = TextEditingController();
+  final password = TextEditingController();
+  final name = TextEditingController();
+  String role = 'coach';
+  bool registering = false, busy = false, hidePassword = true;
+  String? error, info;
+  static const roles = [
+    ('coach', 'Koç', Icons.grid_view_rounded),
+    ('institution_admin', 'Admin', Icons.verified_user_outlined),
+    ('student', 'Öğrenci', Icons.account_circle_outlined),
+    ('parent', 'Veli', Icons.people_alt_outlined),
+  ];
+  @override
+  void dispose() { email.dispose(); password.dispose(); name.dispose(); super.dispose(); }
+
+  Future<void> submit() async {
+    if (!supabaseConfigured) { setState(() => error = 'Hesap bağlantısı kullanılamıyor.'); return; }
+    if (!email.text.trim().contains('@') || password.text.length < 6 || (registering && name.text.trim().isEmpty)) {
+      setState(() => error = 'E-posta, ad soyad ve en az 6 karakterli şifre bilgilerini kontrol et.'); return;
+    }
+    setState(() { busy = true; error = null; info = null; });
+    try {
+      final auth = Supabase.instance.client.auth;
+      if (registering) {
+        final result = await auth.signUp(email: email.text.trim(), password: password.text,
+          data: {'display_name': name.text.trim(), 'requested_role': role},
+          emailRedirectTo: 'com.kocio.app://login-callback');
+        if (result.session == null) {
+          setState(() => info = 'Kayıt isteğin alındı. E-posta doğrulamasından sonra giriş yap. Kurum rolleri için davet kodu gerekir.');
+        }
+      } else {
+        final result = await auth.signInWithPassword(email: email.text.trim(), password: password.text);
+        final user = result.user;
+        if (user == null) throw const AuthException('Hesap bilgisi doğrulanamadı.');
+        if (role != 'student') {
+          final rows = await Supabase.instance.client.from('memberships').select('id')
+            .eq('user_id', user.id).eq('role', role).eq('status', 'active').limit(1);
+          if ((rows as List).isEmpty) {
+            await auth.signOut();
+            setState(() => error = 'Bu hesapta seçilen rol için aktif yetki yok. Doğru rolü seç veya kurum davet kodunu kullan.');
+          }
+        }
+      }
+    } on AuthException catch (e) {
+      if (mounted) setState(() => error = e.message);
+    } on PostgrestException catch (e) {
+      await Supabase.instance.client.auth.signOut();
+      if (mounted) setState(() => error = 'Rol doğrulaması yapılamadı: ' + e.message);
+    } catch (_) {
+      if (mounted) setState(() => error = 'İşlem tamamlanamadı. İnternet bağlantını kontrol et.');
+    } finally { if (mounted) setState(() => busy = false); }
+  }
+
+  Future<void> google() async {
+    setState(() { busy = true; error = null; info = null; });
+    try {
+      await Supabase.instance.client.auth.signInWithOAuth(OAuthProvider.google, redirectTo: 'com.kocio.app://login-callback');
+    } on AuthException catch (e) {
+      if (mounted) setState(() => error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => error = 'Google ile giriş başlatılamadı.');
+    } finally { if (mounted) setState(() => busy = false); }
+  }
+
+  Future<void> resetPassword() async {
+    if (!email.text.trim().contains('@')) { setState(() => error = 'Önce e-posta adresini gir.'); return; }
+    setState(() { busy = true; error = null; info = null; });
+    try {
+      await Supabase.instance.client.auth.resetPasswordForEmail(email.text.trim());
+      setState(() => info = 'Şifre yenileme bağlantısı gönderildiyse e-posta kutunu kontrol et.');
+    } on AuthException catch (e) { setState(() => error = e.message); }
+    catch (_) { setState(() => error = 'Şifre yenileme isteği gönderilemedi.'); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 380;
+    return Scaffold(
+      backgroundColor: navy,
+      body: SafeArea(child: Center(child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 28),
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24),
+            boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 32, offset: Offset(0, 16))]),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: double.infinity, padding: const EdgeInsets.fromLTRB(24, 30, 24, 28),
+              decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF183B6D), Color(0xFF0B2143)])),
+              child: Column(children: [
+                Container(width: 58, height: 58, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(17)),
+                  child: const Center(child: Text('K', style: TextStyle(color: navy, fontSize: 38, fontWeight: FontWeight.w900)))),
+                const SizedBox(height: 12),
+                const Text('KOCIO', style: TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.w900, letterSpacing: 2)),
+                const SizedBox(height: 3),
+                const Text('AI EĞİTİM KOÇU', style: TextStyle(color: Color(0xFFB9CBE5), fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 2)),
+                const SizedBox(height: 13),
+                const Text('Geleceği Birlikte Planlayalım', style: TextStyle(color: Color(0xFFD8E3F2), fontSize: 13)),
+              ])),
+            Padding(padding: EdgeInsets.fromLTRB(compact ? 17 : 24, 24, compact ? 17 : 24, 25),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Wrap(alignment: WrapAlignment.spaceBetween, spacing: 5, runSpacing: 8,
+                  children: roles.map((r) {
+                    final active = role == r.$1;
+                    return ChoiceChip(selected: active, showCheckmark: false,
+                      avatar: Icon(r.$3, size: 16, color: active ? Colors.white : navy),
+                      label: Text(r.$2, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: active ? Colors.white : navy)),
+                      selectedColor: navy, backgroundColor: Colors.white,
+                      side: BorderSide(color: active ? navy : const Color(0xFFE1E6ED)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      onSelected: busy ? null : (_) => setState(() { role = r.$1; error = null; }));
+                  }).toList()),
+                const SizedBox(height: 24),
+                if (registering) ...[
+                  const _LoginFieldLabel('AD SOYAD'), const SizedBox(height: 7),
+                  TextField(controller: name, textCapitalization: TextCapitalization.words, decoration: _loginInputDecoration('Adını ve soyadını gir', Icons.person_outline)),
+                  const SizedBox(height: 16),
+                ],
+                const _LoginFieldLabel('E-POSTA'), const SizedBox(height: 7),
+                TextField(controller: email, keyboardType: TextInputType.emailAddress, autofillHints: const [AutofillHints.email], decoration: _loginInputDecoration('E-posta adresin', Icons.mail_outline)),
+                const SizedBox(height: 16),
+                const _LoginFieldLabel('ŞİFRE'), const SizedBox(height: 7),
+                TextField(controller: password, obscureText: hidePassword,
+                  autofillHints: [registering ? AutofillHints.newPassword : AutofillHints.password],
+                  decoration: _loginInputDecoration('Şifren', Icons.lock_outline).copyWith(
+                    suffixIcon: IconButton(onPressed: () => setState(() => hidePassword = !hidePassword),
+                      icon: Icon(hidePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined)))),
+                if (!registering) Align(alignment: Alignment.centerRight,
+                  child: TextButton(onPressed: busy ? null : resetPassword, child: const Text('Şifremi unuttum')))
+                else const SizedBox(height: 12),
+                if (info != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(info!, style: const TextStyle(color: Color(0xFF16804A), fontSize: 12))),
+                if (error != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(error!, style: const TextStyle(color: Color(0xFFB42318), fontSize: 12))),
+                SizedBox(height: 54, child: FilledButton(
+                  onPressed: busy ? null : submit,
+                  style: FilledButton.styleFrom(backgroundColor: navy, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
+                  child: busy ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : Row(mainAxisAlignment: MainAxisAlignment.center, children: [Text(registering ? 'Hesap Oluştur' : 'Giriş Yap', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)), const SizedBox(width: 9), const Icon(Icons.arrow_forward_rounded, size: 19)]))),
+                const SizedBox(height: 19),
+                const Row(children: [Expanded(child: Divider()), Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Text('VEYA', style: TextStyle(color: Colors.blueGrey, fontSize: 11, fontWeight: FontWeight.w800))), Expanded(child: Divider())]),
+                const SizedBox(height: 17),
+                OutlinedButton.icon(onPressed: busy ? null : google,
+                  icon: const Text('G', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: Color(0xFF4285F4))),
+                  label: const Text('Google ile Giriş Yap', style: TextStyle(color: navy, fontWeight: FontWeight.w800)),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), side: const BorderSide(color: Color(0xFFE0E5EB)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)))),
+                const SizedBox(height: 15),
+                TextButton(onPressed: busy ? null : () => setState(() { registering = !registering; error = null; info = null; }),
+                  child: Text(registering ? 'Zaten hesabın var mı? Giriş yap' : 'Hesabın yok mu? Kayıt ol', style: const TextStyle(color: Colors.blueGrey, fontWeight: FontWeight.w600))),
+              ])),
+          ]),
+        )),
+      ))),
+    );
+  }
+}
+
+class _LoginFieldLabel extends StatelessWidget {
+  const _LoginFieldLabel(this.label);
+  final String label;
+  @override
+  Widget build(BuildContext context) => Text(label, style: const TextStyle(fontSize: 11, color: navy, fontWeight: FontWeight.w900, letterSpacing: .5));
+}
+InputDecoration _loginInputDecoration(String hint, IconData icon) => InputDecoration(
+  hintText: hint, prefixIcon: Icon(icon, color: Colors.blueGrey, size: 19), filled: true, fillColor: Colors.white,
+  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+  border: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: Color(0xFFE3E8EF))),
+  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: Color(0xFFE3E8EF))),
+  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: blue, width: 1.5)),
+);
 
 class AccountAccessDialog extends StatefulWidget {
   const AccountAccessDialog({super.key, this.onAuthenticated, this.onSignedOut});
