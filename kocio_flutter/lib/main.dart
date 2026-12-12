@@ -270,6 +270,7 @@ class KocioEntryGate extends StatefulWidget {
 class _KocioEntryGateState extends State<KocioEntryGate> {
   StreamSubscription<AuthState>? subscription;
   bool resolving = true;
+  bool recoveryMode = false;
   String? activeRole;
   Future<void> _resolveSession() async {
     final user = supabaseConfigured ? Supabase.instance.client.auth.currentUser : null;
@@ -283,20 +284,96 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
     await prefs.remove('kocio.loginRole.pending');
     if (mounted) setState(() { activeRole = role; resolving = false; });
   }
+  void _handleAuthState(AuthState state) {
+    if (state.event == AuthChangeEvent.passwordRecovery) {
+      if (mounted) setState(() { recoveryMode = true; resolving = false; });
+    } else {
+      _resolveSession();
+    }
+  }
   @override
   void initState() {
     super.initState();
     _resolveSession();
-    if (supabaseConfigured) subscription = Supabase.instance.client.auth.onAuthStateChange.listen((_) => _resolveSession());
+    if (supabaseConfigured) subscription = Supabase.instance.client.auth.onAuthStateChange.listen(_handleAuthState);
   }
   @override
   void dispose() { subscription?.cancel(); super.dispose(); }
   @override
   Widget build(BuildContext context) {
     if (resolving) return const Scaffold(backgroundColor: navy, body: Center(child: CircularProgressIndicator(color: Colors.white)));
+    if (recoveryMode) return KocioPasswordRecoveryScreen(onComplete: () {
+      if (mounted) setState(() => recoveryMode = false);
+      _resolveSession();
+    });
     final role = activeRole;
     return role == null ? const KocioLoginScreen() : StudentHome(initialRole: role);
   }
+}
+
+class KocioPasswordRecoveryScreen extends StatefulWidget {
+  const KocioPasswordRecoveryScreen({super.key, required this.onComplete});
+  final VoidCallback onComplete;
+  @override
+  State<KocioPasswordRecoveryScreen> createState() => _KocioPasswordRecoveryScreenState();
+}
+class _KocioPasswordRecoveryScreenState extends State<KocioPasswordRecoveryScreen> {
+  final password = TextEditingController();
+  final confirm = TextEditingController();
+  bool busy = false;
+  String? error, info;
+  @override
+  void dispose() { password.dispose(); confirm.dispose(); super.dispose(); }
+  Future<void> savePassword() async {
+    if (password.text.length < 8) {
+      setState(() => error = 'Yeni şifren en az 8 karakter olmalı.');
+      return;
+    }
+    if (password.text != confirm.text) {
+      setState(() => error = 'Şifreler birbiriyle eşleşmiyor.');
+      return;
+    }
+    setState(() { busy = true; error = null; info = null; });
+    try {
+      await Supabase.instance.client.auth.updateUser(UserAttributes(password: password.text));
+      if (!mounted) return;
+      setState(() => info = 'Şifren başarıyla güncellendi. KOCIO hesabına yönlendiriliyorsun.');
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      widget.onComplete();
+    } on AuthException catch (e) {
+      if (mounted) setState(() => error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => error = 'Şifre güncellenemedi. Bağlantını kontrol edip tekrar dene.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: navy,
+    body: SafeArea(child: Center(child: SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: Card(
+        child: Padding(padding: const EdgeInsets.all(24), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.lock_reset_rounded, size: 48, color: blue),
+            const SizedBox(height: 14),
+            const Text('Yeni şifreni belirle', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: navy)),
+            const SizedBox(height: 8),
+            const Text('KOCIO hesabın için yeni bir şifre oluştur.', textAlign: TextAlign.center),
+            const SizedBox(height: 20),
+            TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Yeni şifre', border: OutlineInputBorder())),
+            const SizedBox(height: 12),
+            TextField(controller: confirm, obscureText: true, decoration: const InputDecoration(labelText: 'Yeni şifre tekrar', border: OutlineInputBorder())),
+            if (error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, style: const TextStyle(color: Colors.red))),
+            if (info != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(info!, style: const TextStyle(color: Colors.green))),
+            const SizedBox(height: 18),
+            FilledButton(onPressed: busy ? null : savePassword, child: busy ? const CircularProgressIndicator() : const Text('Şifremi Güncelle')),
+          ],
+        )),
+      )),
+    ))),
+  );
 }
 
 class KocioLoginScreen extends StatefulWidget {
@@ -536,7 +613,7 @@ class _AccountAccessDialogState extends State<AccountAccessDialog> {
     }
     setState(() { busy = true; errorText = null; infoText = null; });
     try {
-      await Supabase.instance.client.auth.resetPasswordForEmail(emailController.text.trim());
+      await Supabase.instance.client.auth.resetPasswordForEmail(emailController.text.trim(), redirectTo: 'com.kocio.app://login-callback');
       setState(() => infoText = 'Şifre yenileme bağlantısı e-posta adresine gönderildiyse gelen kutunu kontrol et.');
     } on AuthException catch (e) {
       setState(() => errorText = e.message);
