@@ -459,7 +459,10 @@ class _KocioLoginScreenState extends State<KocioLoginScreen> {
     if (!email.text.trim().contains('@')) { setState(() => error = 'Önce e-posta adresini gir.'); return; }
     setState(() { busy = true; error = null; info = null; });
     try {
-      await Supabase.instance.client.auth.resetPasswordForEmail(email.text.trim());
+      await Supabase.instance.client.auth.resetPasswordForEmail(
+        email.text.trim(),
+        redirectTo: 'com.kocio.app://login-callback',
+      );
       setState(() => info = 'Şifre yenileme bağlantısı gönderildiyse e-posta kutunu kontrol et.');
     } on AuthException catch (e) { setState(() => error = e.message); }
     catch (_) { setState(() => error = 'Şifre yenileme isteği gönderilemedi.'); }
