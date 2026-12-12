@@ -391,8 +391,9 @@ class _KocioPlatformAdminHomeState extends State<KocioPlatformAdminHome> {
     );
   }
 
-  Widget _adminTile(IconData icon, String title, String subtitle) => Card(
+  Widget _adminTile(IconData icon, String title, String subtitle, {VoidCallback? onTap}) => Card(
     child: ListTile(
+      onTap: onTap,
       leading: CircleAvatar(
         backgroundColor: blue.withValues(alpha: .10),
         child: Icon(icon, color: blue),
@@ -502,7 +503,9 @@ class _KocioPlatformAdminHomeState extends State<KocioPlatformAdminHome> {
         const SizedBox(height: 12),
         const Text('YÖNETİM MERKEZİ', style: TextStyle(color: navy, fontWeight: FontWeight.w900, letterSpacing: .8)),
         const SizedBox(height: 8),
-        _adminTile(Icons.apartment, 'Kurumlar', 'Kurum kayıtları, onay ve erişim yönetimi'),
+        _adminTile(Icons.apartment, 'Kurumlar', 'Kurum kayıtları, onay ve erişim yönetimi', onTap: () {
+          Navigator.of(context).push(MaterialPageRoute(builder: (_) => const KocioPlatformInstitutionsScreen()));
+        }),
         _adminTile(Icons.groups_2_outlined, 'Kullanıcılar', 'Öğrenci, koç, veli ve yönetici hesapları'),
         _adminTile(Icons.workspace_premium_outlined, 'Koçlar', 'Bağımsız koçlar ve kurum koçları'),
         _adminTile(Icons.payments_outlined, 'Abonelikler ve paketler', 'Paket yapısı ve ödeme yönetimi'),
@@ -511,6 +514,193 @@ class _KocioPlatformAdminHomeState extends State<KocioPlatformAdminHome> {
         _adminTile(Icons.support_agent, 'Destek merkezi', 'Destek talepleri ve kullanıcı bildirimleri'),
         _adminTile(Icons.security, 'Güvenlik ve işlem kayıtları', 'Yönetici işlemleri ve denetim izi'),
       ],
+    ),
+  );
+}
+
+
+class KocioPlatformInstitutionsScreen extends StatefulWidget {
+  const KocioPlatformInstitutionsScreen({super.key});
+
+  @override
+  State<KocioPlatformInstitutionsScreen> createState() => _KocioPlatformInstitutionsScreenState();
+}
+
+class _KocioPlatformInstitutionsScreenState extends State<KocioPlatformInstitutionsScreen> {
+  late Future<List<Map<String, dynamic>>> institutions;
+  final searchController = TextEditingController();
+  String filter = 'all';
+
+  @override
+  void initState() {
+    super.initState();
+    institutions = _loadInstitutions();
+    searchController.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    searchController.dispose();
+    super.dispose();
+  }
+
+  Future<List<Map<String, dynamic>>> _loadInstitutions() async {
+    final result = await Supabase.instance.client.rpc('get_platform_admin_institutions');
+    if (result is List) {
+      return result.map((row) => Map<String, dynamic>.from(row as Map)).toList();
+    }
+    throw const FormatException('Kurum listesi yanıtı geçersiz.');
+  }
+
+  void _refresh() => setState(() => institutions = _loadInstitutions());
+
+  String _dateLabel(dynamic value) {
+    final date = DateTime.tryParse(value?.toString() ?? '');
+    if (date == null) return 'Tarih yok';
+    return '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}';
+  }
+
+  Widget _count(String label, dynamic value) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text('${value ?? 0}', style: const TextStyle(color: navy, fontWeight: FontWeight.w900, fontSize: 17)),
+      Text(label, style: const TextStyle(color: Colors.blueGrey, fontSize: 10)),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xFFF4F7FB),
+    appBar: AppBar(
+      backgroundColor: navy,
+      foregroundColor: Colors.white,
+      title: const Text('Kurum Yönetimi'),
+      actions: [
+        IconButton(tooltip: 'Listeyi yenile', onPressed: _refresh, icon: const Icon(Icons.refresh)),
+      ],
+    ),
+    body: FutureBuilder<List<Map<String, dynamic>>>(
+      future: institutions,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return Center(child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.error_outline, color: Colors.redAccent, size: 42),
+              const SizedBox(height: 10),
+              const Text('Kurumlar yüklenemedi.', style: TextStyle(color: navy, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 6),
+              Text(snapshot.error.toString(), textAlign: TextAlign.center, style: const TextStyle(color: Colors.blueGrey, fontSize: 12)),
+              const SizedBox(height: 12),
+              FilledButton.icon(onPressed: _refresh, icon: const Icon(Icons.refresh), label: const Text('Tekrar dene')),
+            ]),
+          ));
+        }
+        final all = snapshot.data ?? [];
+        final query = searchController.text.trim().toLowerCase();
+        final visible = all.where((item) {
+          final status = item['status']?.toString() ?? '';
+          final name = item['name']?.toString().toLowerCase() ?? '';
+          final matchesStatus = filter == 'all' || status == filter;
+          return matchesStatus && (query.isEmpty || name.contains(query));
+        }).toList();
+        final active = all.where((e) => e['status'] == 'active').length;
+        final suspended = all.where((e) => e['status'] == 'suspended').length;
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Row(children: [
+              Expanded(child: Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('TOPLAM KURUM', style: TextStyle(color: Colors.blueGrey, fontSize: 10, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 5),
+                Text('${all.length}', style: const TextStyle(color: navy, fontSize: 25, fontWeight: FontWeight.w900)),
+              ])))),
+              const SizedBox(width: 8),
+              Expanded(child: Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('AKTİF', style: TextStyle(color: Colors.blueGrey, fontSize: 10, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 5),
+                Text('$active', style: const TextStyle(color: Colors.green, fontSize: 25, fontWeight: FontWeight.w900)),
+              ])))),
+              const SizedBox(width: 8),
+              Expanded(child: Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('ASKIDA', style: TextStyle(color: Colors.blueGrey, fontSize: 10, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 5),
+                Text('$suspended', style: const TextStyle(color: Colors.deepOrange, fontSize: 25, fontWeight: FontWeight.w900)),
+              ])))),
+            ]),
+            const SizedBox(height: 12),
+            TextField(
+              controller: searchController,
+              decoration: InputDecoration(
+                hintText: 'Kurum adına göre ara',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: searchController.text.isEmpty ? null : IconButton(onPressed: searchController.clear, icon: const Icon(Icons.close)),
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+              ),
+            ),
+            const SizedBox(height: 10),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'all', label: Text('Tümü')),
+                ButtonSegment(value: 'active', label: Text('Aktif')),
+                ButtonSegment(value: 'suspended', label: Text('Askıda')),
+              ],
+              selected: {filter},
+              onSelectionChanged: (value) => setState(() => filter = value.first),
+            ),
+            const SizedBox(height: 12),
+            if (visible.isEmpty)
+              Card(child: Padding(padding: const EdgeInsets.all(22), child: Column(children: [
+                const Icon(Icons.apartment_outlined, color: Colors.blueGrey, size: 36),
+                const SizedBox(height: 8),
+                Text(all.isEmpty ? 'Henüz kayıtlı kurum yok.' : 'Bu filtreye uygun kurum bulunamadı.', style: const TextStyle(color: navy, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                const Text('Yeni kurum kayıtları eklendiğinde bu listede görünecek.', textAlign: TextAlign.center, style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+              ])))
+            else
+              ...visible.map((item) {
+                final isActive = item['status'] == 'active';
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: Padding(
+                    padding: const EdgeInsets.all(15),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        const CircleAvatar(backgroundColor: Color(0xFFEAF2FF), child: Icon(Icons.apartment, color: blue)),
+                        const SizedBox(width: 10),
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(item['name']?.toString() ?? 'İsimsiz kurum', style: const TextStyle(color: navy, fontWeight: FontWeight.w900, fontSize: 16)),
+                          Text('Kayıt: ${_dateLabel(item['created_at'])}', style: const TextStyle(color: Colors.blueGrey, fontSize: 11)),
+                        ])),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: isActive ? const Color(0xFFE7F7EE) : const Color(0xFFFFF1E8),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(isActive ? 'AKTİF' : 'ASKIDA', style: TextStyle(color: isActive ? Colors.green.shade800 : Colors.deepOrange.shade800, fontSize: 10, fontWeight: FontWeight.w900)),
+                        ),
+                      ]),
+                      const Divider(height: 22),
+                      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                        _count('Üye', item['member_count']),
+                        _count('Öğrenci', item['student_count']),
+                        _count('Koç', item['coach_count']),
+                        _count('Yönetici', item['admin_count']),
+                        _count('Veli', item['parent_count']),
+                      ]),
+                    ]),
+                  ),
+                );
+              }),
+          ],
+        );
+      },
     ),
   );
 }
