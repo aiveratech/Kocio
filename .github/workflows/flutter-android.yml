@@ -54,7 +54,11 @@ jobs:
               else:
                   s = s.replace('    defaultConfig {', desugar_compile + nl + '    defaultConfig {', 1)
           if 'desugar_jdk_libs' not in s:
-              s = s.replace('dependencies {', 'dependencies {' + nl + '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")', 1)
+              dependency = 'dependencies {' + nl + '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' + nl + '}'
+              if 'dependencies {' in s:
+                  s = s.replace('dependencies {', dependency, 1)
+              else:
+                  s = s.rstrip() + nl + nl + dependency + nl
           if 'isCoreLibraryDesugaringEnabled = true' not in s:
               raise SystemExit('Core library desugaring flag was not applied')
           if 'coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' not in s:
