@@ -347,6 +347,13 @@ class _StudentHomeState extends State<StudentHome> {
   bool coachStudentsLoading = false;
   String? coachStudentsError;
   List<Map<String, dynamic>> cloudCoachStudents = [];
+  bool institutionLoading = false;
+  String? institutionError;
+  String? adminInstitutionId;
+  String adminInstitutionName = '';
+  List<Map<String, dynamic>> institutionCoaches = [];
+  List<Map<String, dynamic>> institutionStudents = [];
+  List<Map<String, dynamic>> institutionAssignments = [];
 
   @override
   void initState() { super.initState(); _load(); }
@@ -687,6 +694,139 @@ class _StudentHomeState extends State<StudentHome> {
       if (mounted) setState(() => coachStudentsError = 'Öğrenci listesi alınamadı. Bağlantını kontrol et.');
     } finally {
       if (mounted) setState(() => coachStudentsLoading = false);
+    }
+  }
+
+  Future<void> _loadInstitutionAdminData() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (!supabaseConfigured || user == null) {
+      setState(() => institutionError = 'Kurum yöneticisi hesabıyla giriş yapmalısın.');
+      return;
+    }
+    setState(() { institutionLoading = true; institutionError = null; });
+    try {
+      final adminRows = await client.from('memberships')
+          .select('institution_id')
+          .eq('user_id', user.id)
+          .eq('role', 'institution_admin')
+          .eq('status', 'active');
+      final institutionIds = (adminRows as List)
+          .map((row) => row['institution_id'] as String).toSet().toList();
+      if (institutionIds.isEmpty) {
+        if (mounted) setState(() {
+          institutionCoaches = [];
+          institutionStudents = [];
+          institutionAssignments = [];
+          institutionError = 'Bu hesapta aktif kurum yöneticisi yetkisi bulunamadı.';
+        });
+        return;
+      }
+      final institutionId = institutionIds.first;
+      final institutionRows = await client.from('institutions')
+          .select('id,name').eq('id', institutionId).limit(1);
+      final memberRows = await client.from('memberships')
+          .select('user_id,role,status')
+          .eq('institution_id', institutionId)
+          .eq('status', 'active');
+      final members = List<Map<String, dynamic>>.from(memberRows);
+      final coachIds = members.where((row) => row['role'] == 'coach')
+          .map((row) => row['user_id'] as String).toSet().toList();
+      final studentIds = members.where((row) => row['role'] == 'student')
+          .map((row) => row['user_id'] as String).toSet().toList();
+      final profileIds = {...coachIds, ...studentIds}.toList();
+      final profiles = profileIds.isEmpty ? <dynamic>[] : await client
+          .from('profiles').select('id,display_name,exam_goal,target_note')
+          .inFilter('id', profileIds);
+      final profileMap = {for (final row in profiles as List) row['id'] as String: Map<String, dynamic>.from(row)};
+      final coaches = coachIds.map((id) => profileMap[id] ?? {'id': id, 'display_name': 'İsimsiz koç'}).toList();
+      final students = studentIds.map((id) => profileMap[id] ?? {'id': id, 'display_name': 'İsimsiz öğrenci'}).toList();
+      final assignments = await client.from('coach_students')
+          .select('id,coach_user_id,student_user_id,status,assigned_at')
+          .eq('institution_id', institutionId).eq('status', 'active');
+      if (mounted) setState(() {
+        adminInstitutionId = institutionId;
+        adminInstitutionName = (institutionRows as List).isEmpty ? 'Kurum' : institutionRows.first['name'] as String;
+        institutionCoaches = coaches;
+        institutionStudents = students;
+        institutionAssignments = List<Map<String, dynamic>>.from(assignments);
+        institutionError = null;
+      });
+    } on PostgrestException catch (e) {
+      if (mounted) setState(() => institutionError = 'Kurum verileri alınamadı: ${e.message}');
+    } catch (_) {
+      if (mounted) setState(() => institutionError = 'Kurum verileri alınamadı. Bağlantını kontrol et.');
+    } finally {
+      if (mounted) setState(() => institutionLoading = false);
+    }
+  }
+
+  Future<void> _assignInstitutionStudent() async {
+    if (adminInstitutionId == null || institutionCoaches.isEmpty || institutionStudents.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Atama için kurumda en az bir koç ve bir öğrenci bulunmalı.')));
+      return;
+    }
+    String? selectedCoach = institutionCoaches.first['id'] as String?;
+    String? selectedStudent = institutionStudents.first['id'] as String?;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(builder: (dialogContext, setDialogState) => AlertDialog(
+        title: const Text('Öğrenci koça ata'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButtonFormField<String>(
+            value: selectedCoach,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Koç'),
+            items: institutionCoaches.map((row) => DropdownMenuItem(
+              value: row['id'] as String,
+              child: Text((row['display_name'] as String?)?.isNotEmpty == true ? row['display_name'] as String : 'İsimsiz koç'),
+            )).toList(),
+            onChanged: (value) => setDialogState(() => selectedCoach = value),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            value: selectedStudent,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Öğrenci'),
+            items: institutionStudents.map((row) => DropdownMenuItem(
+              value: row['id'] as String,
+              child: Text((row['display_name'] as String?)?.isNotEmpty == true ? row['display_name'] as String : 'İsimsiz öğrenci'),
+            )).toList(),
+            onChanged: (value) => setDialogState(() => selectedStudent = value),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () async {
+            if (selectedCoach == null || selectedStudent == null) return;
+            try {
+              await Supabase.instance.client.from('coach_students').upsert({
+                'institution_id': adminInstitutionId,
+                'coach_user_id': selectedCoach,
+                'student_user_id': selectedStudent,
+                'status': 'active',
+              }, onConflict: 'institution_id,coach_user_id,student_user_id');
+              if (dialogContext.mounted) Navigator.pop(dialogContext);
+              await _loadInstitutionAdminData();
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Öğrenci koça atandı.')));
+            } on PostgrestException catch (e) {
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Atama yapılamadı: ${e.message}')));
+            }
+          }, child: const Text('Atamayı kaydet')),
+        ],
+      )),
+    );
+  }
+
+  Future<void> _endInstitutionAssignment(String assignmentId) async {
+    try {
+      await Supabase.instance.client.from('coach_students')
+          .update({'status': 'ended', 'ended_at': DateTime.now().toUtc().toIso8601String()})
+          .eq('id', assignmentId);
+      await _loadInstitutionAdminData();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Öğrenci-koç ataması sonlandırıldı.')));
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Atama sonlandırılamadı: ${e.message}')));
     }
   }
 
@@ -1131,6 +1271,64 @@ class _StudentHomeState extends State<StudentHome> {
           )),
         ],
       ]))),
+      const SizedBox(height: 14),
+      Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(children: [
+            Icon(Icons.admin_panel_settings_outlined, color: blue),
+            SizedBox(width: 8),
+            Expanded(child: Text('Kurum yöneticisi paneli', style: TextStyle(fontWeight: FontWeight.w800, color: navy))),
+          ]),
+          const SizedBox(height: 6),
+          const Text('Kurum üyelerini görüntüle, öğrencileri koçlara ata ve mevcut atamaları yönet.'),
+          const SizedBox(height: 10),
+          SizedBox(width: double.infinity, child: FilledButton.icon(
+            onPressed: institutionLoading ? null : _loadInstitutionAdminData,
+            icon: institutionLoading ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.sync),
+            label: Text(institutionLoading ? 'Kurum yükleniyor...' : 'Kurum verilerini getir'),
+          )),
+          if (institutionError != null) Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(institutionError!, style: const TextStyle(color: Colors.blueGrey)),
+          ),
+          if (adminInstitutionId != null) ...[
+            const Divider(height: 22),
+            Text(adminInstitutionName, style: const TextStyle(fontWeight: FontWeight.w900, color: navy, fontSize: 17)),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              Chip(avatar: const Icon(Icons.supervisor_account, size: 16), label: Text('${institutionCoaches.length} koç')),
+              Chip(avatar: const Icon(Icons.school_outlined, size: 16), label: Text('${institutionStudents.length} öğrenci')),
+              Chip(avatar: const Icon(Icons.link, size: 16), label: Text('${institutionAssignments.length} aktif atama')),
+            ]),
+            SizedBox(width: double.infinity, child: OutlinedButton.icon(
+              onPressed: _assignInstitutionStudent,
+              icon: const Icon(Icons.person_add_alt_1),
+              label: const Text('Öğrenciyi koça ata'),
+            )),
+            if (institutionAssignments.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              const Text('Aktif öğrenci-koç eşleşmeleri', style: TextStyle(fontWeight: FontWeight.w800)),
+              ...institutionAssignments.map((assignment) {
+                final coach = institutionCoaches.where((row) => row['id'] == assignment['coach_user_id']).firstOrNull;
+                final studentRow = institutionStudents.where((row) => row['id'] == assignment['student_user_id']).firstOrNull;
+                final coachName = coach?['display_name'] as String? ?? 'Koç';
+                final studentName = studentRow?['display_name'] as String? ?? 'Öğrenci';
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.link, color: blue),
+                  title: Text(studentName),
+                  subtitle: Text('Koç: $coachName'),
+                  trailing: IconButton(
+                    tooltip: 'Atamayı sonlandır',
+                    icon: const Icon(Icons.link_off, color: Colors.redAccent),
+                    onPressed: () => _endInstitutionAssignment(assignment['id'] as String),
+                  ),
+                );
+              }),
+            ],
+          ],
+        ],
+      ))),
       _sectionTitle('Öğrenci kartı taslağı'),
       Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(student, style: const TextStyle(fontWeight: FontWeight.w900, color: navy, fontSize: 18)),
