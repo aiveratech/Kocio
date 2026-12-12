@@ -51,6 +51,7 @@ as $$
   );
 $$;
 
+revoke execute on function public.is_assigned_coach_for_pair(uuid, uuid) from public, anon;
 grant execute on function public.is_assigned_coach_for_pair(uuid, uuid) to authenticated;
 
 create policy "assigned chat parties read messages"
