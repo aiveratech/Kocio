@@ -2923,7 +2923,7 @@ class _StudentHomeState extends State<StudentHome> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Akıllı haftalık plan'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('KOCIO, ilerlemesi düşük konulara öncelik vererek haftalık görevler oluştursun.'),
+          const Text('KOCIO; konu ilerlemesi, deneme trendleri ve en zayıf dersinizi hesaba katarak haftalık plan oluştursun.'),
           const SizedBox(height: 12),
           TextField(controller: daily, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Günlük çalışma süresi (dakika)')),
           TextField(controller: count, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Haftada çalışılacak gün (1–7)')),
@@ -2938,33 +2938,97 @@ class _StudentHomeState extends State<StudentHome> {
     final dailyMinutes = (int.tryParse(daily.text) ?? 180).clamp(30, 600).toInt();
     final studyDays = (int.tryParse(count.text) ?? 6).clamp(1, 7).toInt();
     daily.dispose(); count.dispose();
-    final priorityTopics = topics.where((t) => !t.completed && t.percent < 100).toList()
-      ..sort((a, b) {
-        final declining = mostDecliningSubject?.subject.toLowerCase();
-        final aDeclining = declining != null && a.subject.toLowerCase() == declining;
-        final bDeclining = declining != null && b.subject.toLowerCase() == declining;
-        if (aDeclining != bDeclining) return aDeclining ? -1 : 1;
-        return a.percent.compareTo(b.percent);
-      });
-    if (priorityTopics.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önceliklendirilecek eksik konu bulunamadı.')));
-      return;
-    }
     const days = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
-    final generated = <WeekPlanEntry>[];
-    final minutesPerTopic = (dailyMinutes / 2).round().clamp(15, 180).toInt();
-    for (var i = 0; i < priorityTopics.length; i++) {
+    final selectedStudyDays = days.take(studyDays).toList();
+    final priorityTopics = topics.where((topic) => !topic.completed && topic.percent < 100).toList()
+      ..sort((a, b) {
+        int score(TopicProgress topic) {
+          var value = (100 - topic.percent) * 2;
+          final subject = topic.subject.trim().toLowerCase();
+          if (mostDecliningSubject?.subject.trim().toLowerCase() == subject) value += 50;
+          if (weakestExamSubject?.subject.trim().toLowerCase() == subject) value += 35;
+          final lastStudied = DateTime.tryParse(topic.lastStudiedAt ?? '');
+          if (lastStudied != null && DateTime.now().difference(lastStudied).inDays >= 7) value += 15;
+          return value;
+        }
+        final byPriority = score(b).compareTo(score(a));
+        return byPriority != 0 ? byPriority : a.percent.compareTo(b.percent);
+      });
+
+    final sessions = <Map<String, String>>[];
+    for (var i = 0; i < priorityTopics.length && i < 8; i++) {
       final topic = priorityTopics[i];
-      final day = days[i % studyDays];
-      generated.add(WeekPlanEntry(day, topic.subject, topic.topic, minutesPerTopic));
+      sessions.add({
+        'subject': topic.subject,
+        'task': '${topic.topic} konu tekrarı',
+      });
+      sessions.add({
+        'subject': topic.subject,
+        'task': '${topic.topic} hedefli soru çözümü',
+      });
+    }
+    if (sessions.isEmpty) {
+      if (weakestExamSubject != null) {
+        sessions
+          ..add({'subject': weakestExamSubject!.subject, 'task': '${weakestExamSubject!.subject} dersinde yanlış analizi'})
+          ..add({'subject': weakestExamSubject!.subject, 'task': '${weakestExamSubject!.subject} hedefli soru çözümü'});
+      } else {
+        sessions
+          ..add({'subject': examGoal, 'task': 'Genel tekrar ve konu özeti'})
+          ..add({'subject': examGoal, 'task': 'Hedefli deneme ve sonuç analizi'});
+      }
+    }
+
+    final pendingCount = weekPlan.where((entry) => !entry.done).length;
+    if (pendingCount > 0) {
+      final replace = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Mevcut haftalık plan'),
+          content: Text('$pendingCount tamamlanmamış görev mevcut. Yeni plan oluşturulduğunda bunlar kaldırılacak; tamamlanan görevler korunacak.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('İptal')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Planı yenile')),
+          ],
+        ),
+      );
+      if (replace != true || !mounted) return;
+    }
+
+    final studyCapacity = dailyMinutes * studyDays;
+    final generated = <WeekPlanEntry>[];
+    final dayMinutes = List<int>.filled(studyDays, 0);
+    for (var i = 0; i < sessions.length; i++) {
+      var placed = false;
+      for (var offset = 0; offset < studyDays && !placed; offset++) {
+        final dayIndex = (i + offset) % studyDays;
+        if (dayMinutes[dayIndex] + 30 <= dailyMinutes) {
+          generated.add(WeekPlanEntry(
+            selectedStudyDays[dayIndex],
+            sessions[i]['subject']!,
+            sessions[i]['task']!,
+            30,
+          ));
+          dayMinutes[dayIndex] += 30;
+          placed = true;
+        }
+      }
+      if (!placed) break;
+    }
+    final plannedMinutes = generated.fold<int>(0, (sum, entry) => sum + entry.minutes);
+    if (plannedMinutes > studyCapacity) {
+      generated.removeRange(generated.length - ((plannedMinutes - studyCapacity) / 30).ceil(), generated.length);
     }
     setState(() {
-      weekPlan.addAll(generated);
-      selectedDay = days.first;
+      weekPlan = [
+        ...weekPlan.where((entry) => entry.done),
+        ...generated,
+      ];
+      selectedDay = selectedStudyDays.first;
     });
     await _save();
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('${generated.length} öncelikli konu haftalık plana eklendi.')),
+      SnackBar(content: Text('${generated.length} akıllı görev oluşturuldu; toplam çalışma hedefi ${generated.fold<int>(0, (sum, entry) => sum + entry.minutes)} dakika.')),
     );
   }
 

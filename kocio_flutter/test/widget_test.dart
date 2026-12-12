@@ -19,4 +19,17 @@ void main() {
     expect(find.text('Denemeler'), findsOneWidget);
     expect(find.text('Diğer'), findsOneWidget);
   });
+
+  testWidgets('Akıllı haftalık plan akışı açılabiliyor', (tester) async {
+    await tester.pumpWidget(const KocioApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Planım'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eksik konularımdan akıllı plan oluştur'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Akıllı haftalık plan'), findsOneWidget);
+    expect(find.text('Plan oluştur'), findsOneWidget);
+  });
 }
