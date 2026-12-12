@@ -33,14 +33,8 @@ jobs:
           nl = chr(10)
           gradle = Path('android/app/build.gradle.kts')
           s = gradle.read_text()
-          compile = nl.join([
-              '    compileOptions {',
-              '        sourceCompatibility = JavaVersion.VERSION_17',
-              '        targetCompatibility = JavaVersion.VERSION_17',
-              '    }',
-              ''
-          ])
-          desugar_compile = nl.join([
+          import re
+          compile_options = nl.join([
               '    compileOptions {',
               '        sourceCompatibility = JavaVersion.VERSION_17',
               '        targetCompatibility = JavaVersion.VERSION_17',
@@ -48,6 +42,11 @@ jobs:
               '    }',
               ''
           ])
+          pattern = r'    compileOptions\\s*\\{.*?^    \\}'
+          if re.search(pattern, s, flags=re.MULTILINE | re.DOTALL):
+              s = re.sub(pattern, compile_options, s, count=1, flags=re.MULTILINE | re.DOTALL)
+          else:
+              s = s.replace('    defaultConfig {', compile_options + nl + '    defaultConfig {', 1)
           if 'isCoreLibraryDesugaringEnabled' not in s:
               if compile in s:
                   s = s.replace(compile, desugar_compile, 1)
