@@ -1977,7 +1977,7 @@ class _StudentHomeState extends State<StudentHome> {
         for (final row in profiles) (row['id'] ?? '').toString(): Map<String, dynamic>.from(row),
         for (final row in independentStudents) (row['student_id'] ?? '').toString(): {
           'id': row['student_id'], 'display_name': row['student_name'],
-          'exam_goal': row['exam_goal'], 'target_note': row['target_note'],
+          'exam_goal': row['exam_goal'], 'target_note': row['target_note'], 'independent_link': true,
         },
       };
       combined.remove('');
@@ -1993,6 +1993,57 @@ class _StudentHomeState extends State<StudentHome> {
       if (mounted) setState(() => coachStudentsError = 'Öğrenci listesi alınamadı. Bağlantını kontrol et.');
     } finally {
       if (mounted) setState(() => coachStudentsLoading = false);
+    }
+  }
+
+  Future<void> _showIndependentCoachStudentReport(Map<String, dynamic> studentItem) async {
+    final client = Supabase.instance.client;
+    try {
+      final response = await client.rpc('get_independent_coach_student_reports');
+      final reports = List<Map<String, dynamic>>.from(
+        (response as List).map((row) => Map<String, dynamic>.from(row as Map)),
+      );
+      final studentId = (studentItem['id'] ?? '').toString();
+      final matches = reports.where((row) => row['student_id'].toString() == studentId).toList();
+      if (!mounted) return;
+      if (matches.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bu öğrenci için aktif koç erişimi veya rapor kaydı bulunamadı.')));
+        return;
+      }
+      final report = matches.first;
+      final exams = List<Map<String, dynamic>>.from((report['exams'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+      final topics = List<Map<String, dynamic>>.from((report['topics'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+      final tasks = List<Map<String, dynamic>>.from((report['tasks'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+      final weeks = List<Map<String, dynamic>>.from((report['week_plan'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+      final focus = List<Map<String, dynamic>>.from((report['focus_sessions'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+      final totalFocus = focus.fold<int>(0, (sum, row) => sum + ((row['minutes'] as num?)?.toInt() ?? 0));
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text('${report['student_name'] ?? 'Öğrenci'} · Akademik rapor'),
+          content: SizedBox(
+            width: 520,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                ListTile(title: const Text('Sınav hedefi'), subtitle: Text((report['exam_goal'] ?? 'Belirtilmedi').toString())),
+                if ((report['target_note'] as String?)?.isNotEmpty == true)
+                  ListTile(title: const Text('Öğrenci hedefi'), subtitle: Text(report['target_note'] as String)),
+                ListTile(title: const Text('Deneme sonuçları'), subtitle: Text(exams.isEmpty ? 'Henüz deneme kaydı yok.' : exams.take(10).map((e) => '${e['name'] ?? 'Deneme'} · ${e['correct'] ?? 0}D ${e['wrong'] ?? 0}Y · ${e['taken_at'] ?? ''}'.trim()).join('\n'))),
+                ListTile(title: const Text('Konu ilerlemesi'), subtitle: Text(topics.isEmpty ? 'Henüz konu kaydı yok.' : topics.take(20).map((e) => '${e['subject']}: ${e['topic']} · %${e['percent'] ?? 0}').join('\n'))),
+                ListTile(title: const Text('Çalışma görevleri'), subtitle: Text(tasks.isEmpty ? 'Görev kaydı yok.' : tasks.take(20).map((e) => '${e['title']} · ${e['subject']} · ${e['minutes']} dk · ${e['status'] ?? ''}').join('\n'))),
+                ListTile(title: const Text('Haftalık program'), subtitle: Text(weeks.isEmpty ? 'Program kaydı yok.' : weeks.take(20).map((e) => '${e['day']} · ${e['subject']} · ${e['task']} · ${e['done'] == true ? 'Tamamlandı' : 'Bekliyor'}').join('\n'))),
+                ListTile(title: const Text('Odak çalışmaları'), subtitle: Text(focus.isEmpty ? 'Odak kaydı yok.' : '${focus.length} oturum · toplam ${totalFocus} dakika')),
+              ],
+            ),
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Kapat'))],
+        ),
+      );
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Öğrenci raporu açılamadı: ${e.message}')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Öğrenci raporu alınamadı. Bağlantını kontrol et.')));
     }
   }
 
@@ -3409,6 +3460,8 @@ class _StudentHomeState extends State<StudentHome> {
             title: Text((item['display_name'] as String?)?.isNotEmpty == true ? item['display_name'] as String : 'İsimsiz öğrenci'),
             subtitle: Text('${item['exam_goal'] ?? 'Sınav hedefi yok'} • ${item['target_note'] ?? 'Hedef belirtilmedi'}'),
             trailing: Wrap(children: [
+              if (item['independent_link'] == true)
+                IconButton(tooltip: 'Akademik rapor', icon: const Icon(Icons.assessment_outlined, color: blue), onPressed: () => _showIndependentCoachStudentReport(item)),
               IconButton(tooltip: 'Haftalık rapor', icon: const Icon(Icons.summarize_outlined, color: blue), onPressed: () => _showWeeklyStudentReport(item)),
               IconButton(tooltip: 'Çalışma planı oluştur', icon: const Icon(Icons.auto_awesome, color: blue), onPressed: () => _createSuggestedCoachPlan(item)),
               IconButton(tooltip: 'Geri bildirim gönder', icon: const Icon(Icons.rate_review_outlined, color: blue), onPressed: () => _sendCloudFeedback(item)),
