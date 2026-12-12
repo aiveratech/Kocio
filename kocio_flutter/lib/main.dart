@@ -1013,7 +1013,6 @@ class _StudentHomeState extends State<StudentHome> {
                   title: Text(row['title'] as String? ?? 'Görev'),
                   subtitle: Text('${row['subject'] ?? 'Genel'} • ${row['minutes'] ?? 0} dk'),
                   trailing: Wrap(
-                    mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
                         icon: const Icon(Icons.comment_outlined, size: 20),
@@ -1596,7 +1595,6 @@ class _StudentHomeState extends State<StudentHome> {
                   title: Text(row['title'] as String),
                   subtitle: Text('${row['subject']} • ${row['minutes']} dk • ${done ? 'Tamamlandı' : 'Bekliyor'}'),
                   trailing: Wrap(
-                    mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
                         icon: const Icon(Icons.comment_outlined),
