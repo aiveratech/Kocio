@@ -48,6 +48,11 @@ void main() {
     await tester.tap(find.text('Koç'));
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(
+      find.text('Koçumla sohbet'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Koçumla sohbet'), findsOneWidget);
   });
 }
