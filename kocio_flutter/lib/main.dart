@@ -278,11 +278,25 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
       if (mounted) setState(() { activeRole = null; resolving = false; });
       return;
     }
-    final prefs = await SharedPreferences.getInstance();
-    final role = prefs.getString('kocio.loginRole.${user.id}') ?? prefs.getString('kocio.loginRole.pending') ?? 'student';
-    await prefs.setString('kocio.loginRole.${user.id}', role);
-    await prefs.remove('kocio.loginRole.pending');
-    if (mounted) setState(() { activeRole = role; resolving = false; });
+    try {
+      final rows = await Supabase.instance.client.from('memberships')
+          .select('role').eq('user_id', user.id).eq('status', 'active');
+      final roles = (rows as List)
+          .map((row) => row['role']?.toString() ?? '')
+          .where((role) => const ['institution_admin', 'coach', 'parent', 'student'].contains(role))
+          .toSet().toList();
+      const priority = ['institution_admin', 'coach', 'parent', 'student'];
+      roles.sort((a, b) => priority.indexOf(a).compareTo(priority.indexOf(b)));
+      String? resolvedRole = roles.isNotEmpty ? roles.first : null;
+      if (resolvedRole == null) {
+        final profile = await Supabase.instance.client.from('profiles')
+            .select('id').eq('id', user.id).maybeSingle();
+        if (profile != null) resolvedRole = 'student';
+      }
+      if (mounted) setState(() { activeRole = resolvedRole; resolving = false; });
+    } catch (_) {
+      if (mounted) setState(() { activeRole = null; resolving = false; });
+    }
   }
   void _handleAuthState(AuthState state) {
     if (state.event == AuthChangeEvent.passwordRecovery) {
@@ -385,15 +399,8 @@ class _KocioLoginScreenState extends State<KocioLoginScreen> {
   final email = TextEditingController();
   final password = TextEditingController();
   final name = TextEditingController();
-  String role = 'coach';
   bool registering = false, busy = false, hidePassword = true;
   String? error, info;
-  static const roles = [
-    ('coach', 'Koç', Icons.grid_view_rounded),
-    ('institution_admin', 'Admin', Icons.verified_user_outlined),
-    ('student', 'Öğrenci', Icons.account_circle_outlined),
-    ('parent', 'Veli', Icons.people_alt_outlined),
-  ];
   @override
   void dispose() { email.dispose(); password.dispose(); name.dispose(); super.dispose(); }
 
@@ -405,33 +412,25 @@ class _KocioLoginScreenState extends State<KocioLoginScreen> {
     setState(() { busy = true; error = null; info = null; });
     try {
       final auth = Supabase.instance.client.auth;
-      final prefs = await SharedPreferences.getInstance();
-      if (!registering) {
-        // Persist the explicitly selected role per user before auth changes trigger routing.
-        await prefs.setString('kocio.loginRole.pending', role);
-      }
       if (registering) {
         final result = await auth.signUp(email: email.text.trim(), password: password.text,
-          data: {'display_name': name.text.trim(), 'requested_role': role},
+          data: {'display_name': name.text.trim()},
           emailRedirectTo: 'com.kocio.app://login-callback');
         if (result.session == null) {
-          setState(() => info = 'Kayıt isteğin alındı. E-posta doğrulamasından sonra giriş yap. Kurum rolleri için davet kodu gerekir.');
+          setState(() => info = 'Kayıt isteğin alındı. E-posta doğrulamasından sonra giriş yap. Kurum hesabı için kurum daveti gerekir.');
         }
       } else {
         final result = await auth.signInWithPassword(email: email.text.trim(), password: password.text);
         final user = result.user;
-        if (user != null) {
-          await prefs.setString('kocio.loginRole.${user.id}', role);
-          await prefs.remove('kocio.loginRole.pending');
-        }
         if (user == null) throw const AuthException('Hesap bilgisi doğrulanamadı.');
-        if (role != 'student') {
-          final rows = await Supabase.instance.client.from('memberships').select('id')
-            .eq('user_id', user.id).eq('role', role).eq('status', 'active').limit(1);
-          if ((rows as List).isEmpty) {
-            await auth.signOut();
-            setState(() => error = 'Bu hesapta seçilen rol için aktif yetki yok. Doğru rolü seç veya kurum davet kodunu kullan.');
-          }
+        final rows = await Supabase.instance.client.from('memberships')
+            .select('role').eq('user_id', user.id).eq('status', 'active');
+        final roles = (rows as List).map((row) => row['role']?.toString() ?? '').toSet();
+        final profile = await Supabase.instance.client.from('profiles')
+            .select('id').eq('id', user.id).maybeSingle();
+        if (roles.isEmpty && profile == null) {
+          await auth.signOut();
+          if (mounted) setState(() => error = 'Bu hesap için aktif kurum üyeliği veya öğrenci profili bulunamadı. Kurum davetiyle hesabını etkinleştir.');
         }
       }
     } on AuthException catch (e) {
@@ -495,18 +494,7 @@ class _KocioLoginScreenState extends State<KocioLoginScreen> {
               ])),
             Padding(padding: EdgeInsets.fromLTRB(compact ? 17 : 24, 24, compact ? 17 : 24, 25),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Wrap(alignment: WrapAlignment.spaceBetween, spacing: 5, runSpacing: 8,
-                  children: roles.map((r) {
-                    final active = role == r.$1;
-                    return ChoiceChip(selected: active, showCheckmark: false,
-                      avatar: Icon(r.$3, size: 16, color: active ? Colors.white : navy),
-                      label: Text(r.$2, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: active ? Colors.white : navy)),
-                      selectedColor: navy, backgroundColor: Colors.white,
-                      side: BorderSide(color: active ? navy : const Color(0xFFE1E6ED)),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      onSelected: busy ? null : (_) => setState(() { role = r.$1; error = null; }));
-                  }).toList()),
-                const SizedBox(height: 24),
+                const SizedBox(height: 8),
                 if (registering) ...[
                   const _LoginFieldLabel('AD SOYAD'), const SizedBox(height: 7),
                   TextField(controller: name, textCapitalization: TextCapitalization.words, decoration: _loginInputDecoration('Adını ve soyadını gir', Icons.person_outline)),
