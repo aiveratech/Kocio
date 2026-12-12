@@ -311,6 +311,7 @@ class _StudentHomeState extends State<StudentHome> {
   String institutionName = '';
   String coachName = '';
   String examGoal = 'KPSS';
+  List<String> examGoals = ['KPSS'];
   String targetNote = 'Hedefini belirle';
   List<StudyTask> tasks = [
     StudyTask('Paragrafta anlam', 'Türkçe', 40, done: true),
@@ -374,6 +375,9 @@ class _StudentHomeState extends State<StudentHome> {
       institutionName = p.getString('institutionName') ?? institutionName;
       coachName = p.getString('coachName') ?? coachName;
       examGoal = p.getString('examGoal') ?? examGoal;
+      final savedExamGoals = p.getString('examGoals');
+      if (savedExamGoals != null) examGoals = List<String>.from(jsonDecode(savedExamGoals));
+      if (examGoals.isEmpty) examGoals = [examGoal];
       targetNote = p.getString('targetNote') ?? targetNote;
       final t = p.getString('tasks');
       if (t != null) tasks = (jsonDecode(t) as List).map((e) => StudyTask.fromJson(e)).toList();
@@ -425,6 +429,7 @@ class _StudentHomeState extends State<StudentHome> {
     await p.setString('institutionName', institutionName);
     await p.setString('coachName', coachName);
     await p.setString('examGoal', examGoal);
+    await p.setString('examGoals', jsonEncode(examGoals));
     await p.setString('targetNote', targetNote);
     await p.setString('tasks', jsonEncode(tasks.map((e) => e.toJson()).toList()));
     await p.setString('notes', jsonEncode(notes.map((e) => e.toJson()).toList()));
@@ -1975,7 +1980,7 @@ class _StudentHomeState extends State<StudentHome> {
     'version': 1,
     'exportedAt': DateTime.now().toUtc().toIso8601String(),
     'student': student, 'studentId': studentId, 'institutionName': institutionName,
-    'coachName': coachName, 'examGoal': examGoal, 'targetNote': targetNote,
+    'coachName': coachName, 'examGoal': examGoal, 'examGoals': examGoals, 'targetNote': targetNote,
     'tasks': tasks.map((e) => e.toJson()).toList(),
     'notes': notes.map((e) => e.toJson()).toList(), 'coachingHistory': coachingHistory, 'coachAgenda': coachAgenda,
     'coachFeedbacks': coachFeedbacks.map((e) => e.toJson()).toList(),
@@ -2032,6 +2037,7 @@ class _StudentHomeState extends State<StudentHome> {
         institutionName = backup['institutionName'] as String? ?? '';
         coachName = backup['coachName'] as String? ?? '';
         examGoal = backup['examGoal'] as String? ?? 'Genel';
+        examGoals = List<String>.from((backup['examGoals'] as List?) ?? [examGoal]);
         targetNote = backup['targetNote'] as String? ?? 'Hedefini belirle';
         tasks = ((backup['tasks'] as List?) ?? []).map((e) => StudyTask.fromJson(Map<String, dynamic>.from(e))).toList();
         notes = ((backup['notes'] as List?) ?? []).map((item) {
@@ -2059,6 +2065,7 @@ class _StudentHomeState extends State<StudentHome> {
     final institution = TextEditingController(text: institutionName);
     final coach = TextEditingController(text: coachName);
     final exam = TextEditingController(text: examGoal);
+    final examsController = TextEditingController(text: examGoals.join(', '));
     final target = TextEditingController(text: targetNote);
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('Öğrenci profili'),
@@ -2096,7 +2103,8 @@ class _StudentHomeState extends State<StudentHome> {
         TextField(controller: name, decoration: const InputDecoration(labelText: 'Ad soyad')),
         TextField(controller: institution, decoration: const InputDecoration(labelText: 'Kurum / okul (isteğe bağlı)')),
         TextField(controller: coach, decoration: const InputDecoration(labelText: 'Sorumlu koç (isteğe bağlı)')),
-        TextField(controller: exam, decoration: const InputDecoration(labelText: 'Hedef sınav (KPSS, YKS, LGS...)')),
+        TextField(controller: exam, decoration: const InputDecoration(labelText: 'Birincil hedef sınav')),
+        TextField(controller: examsController, maxLines: 2, decoration: const InputDecoration(labelText: 'Hazırlandığın diğer sınavlar', hintText: 'Örn. KPSS Lisans, AGS, ÖABT', helperText: 'Birden fazla sınavı virgülle ayırabilirsin.')),
         TextField(controller: target, decoration: const InputDecoration(labelText: 'Hedefin / hedef puanın')),
       ])),
       actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')), TextButton(onPressed: _loadStudentCloudTasks, child: const Text('Koç görevlerim')), TextButton(onPressed: _loadCloudFeedbackForMe, child: const Text('Koç geri bildirimlerim')), TextButton(onPressed: _syncTopicsToCloud, child: const Text('Konuları eşitle')), TextButton(onPressed: _syncExamsToCloud, child: const Text('Denemeleri eşitle')), TextButton(onPressed: _syncStudentTasksToCloud, child: const Text('Günlük görevleri eşitle')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Kaydet'))],
@@ -2107,11 +2115,14 @@ class _StudentHomeState extends State<StudentHome> {
         institutionName = institution.text.trim();
         coachName = coach.text.trim();
         examGoal = exam.text.trim().isEmpty ? 'Genel' : exam.text.trim();
+        examGoals = examsController.text.split(',').map((value) => value.trim()).where((value) => value.isNotEmpty).toSet().toList();
+        if (examGoals.isEmpty) examGoals = [examGoal];
+        if (!examGoals.contains(examGoal)) examGoals.insert(0, examGoal);
         targetNote = target.text.trim().isEmpty ? 'Hedefini belirle' : target.text.trim();
       });
       _save();
     }
-    name.dispose(); institution.dispose(); coach.dispose(); exam.dispose(); target.dispose();
+    name.dispose(); institution.dispose(); coach.dispose(); exam.dispose(); examsController.dispose(); target.dispose();
   }
 
   void _addPriorityTopicToToday() {
