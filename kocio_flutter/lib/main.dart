@@ -442,6 +442,7 @@ class _StudentHomeState extends State<StudentHome> {
   String adminInstitutionName = '';
   List<Map<String, dynamic>> institutionCoaches = [];
   List<Map<String, dynamic>> institutionStudents = [];
+  List<Map<String, dynamic>> institutionParents = [];
   List<Map<String, dynamic>> institutionAssignments = [];
 
   @override
@@ -478,6 +479,7 @@ class _StudentHomeState extends State<StudentHome> {
     adminInstitutionName = '';
     institutionCoaches = [];
     institutionStudents = [];
+    institutionParents = [];
     institutionAssignments = [];
     loaded = false;
   }
@@ -930,13 +932,16 @@ class _StudentHomeState extends State<StudentHome> {
           .map((row) => row['user_id'] as String).toSet().toList();
       final studentIds = members.where((row) => row['role'] == 'student')
           .map((row) => row['user_id'] as String).toSet().toList();
-      final profileIds = {...coachIds, ...studentIds}.toList();
+      final parentIds = members.where((row) => row['role'] == 'parent')
+          .map((row) => row['user_id'] as String).toSet().toList();
+      final profileIds = {...coachIds, ...studentIds, ...parentIds}.toList();
       final profiles = profileIds.isEmpty ? <dynamic>[] : await client
           .from('profiles').select('id,display_name,exam_goal,target_note')
           .inFilter('id', profileIds);
       final profileMap = {for (final row in profiles) row['id'] as String: Map<String, dynamic>.from(row)};
       final coaches = coachIds.map((id) => profileMap[id] ?? {'id': id, 'display_name': 'İsimsiz koç'}).toList();
       final students = studentIds.map((id) => profileMap[id] ?? {'id': id, 'display_name': 'İsimsiz öğrenci'}).toList();
+      final parents = parentIds.map((id) => profileMap[id] ?? {'id': id, 'display_name': 'İsimsiz veli'}).toList();
       final assignments = await client.from('coach_students')
           .select('id,coach_user_id,student_user_id,status,assigned_at')
           .eq('institution_id', institutionId).eq('status', 'active');
@@ -945,6 +950,7 @@ class _StudentHomeState extends State<StudentHome> {
         adminInstitutionName = (institutionRows as List).isEmpty ? 'Kurum' : institutionRows.first['name'] as String;
         institutionCoaches = coaches;
         institutionStudents = students;
+        institutionParents = parents;
         institutionAssignments = List<Map<String, dynamic>>.from(assignments);
         institutionError = null;
       });
@@ -1039,6 +1045,63 @@ class _StudentHomeState extends State<StudentHome> {
     } finally {
       controller.dispose();
     }
+  }
+
+
+  Future<void> _assignGuardianStudent() async {
+    if (adminInstitutionId == null || institutionParents.isEmpty || institutionStudents.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Eşleştirme için kurumda en az bir veli ve bir öğrenci bulunmalı.')));
+      return;
+    }
+    String? parentId = institutionParents.first['id'] as String?;
+    String? studentId = institutionStudents.first['id'] as String?;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(builder: (dialogContext, refresh) => AlertDialog(
+        title: const Text('Veli-öğrenci eşleştir'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButtonFormField<String>(
+            value: parentId, isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Veli'),
+            items: institutionParents.map((row) => DropdownMenuItem(
+              value: row['id'] as String,
+              child: Text((row['display_name'] as String?)?.isNotEmpty == true ? row['display_name'] as String : 'Veli'),
+            )).toList(),
+            onChanged: (value) => refresh(() => parentId = value),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            value: studentId, isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Öğrenci'),
+            items: institutionStudents.map((row) => DropdownMenuItem(
+              value: row['id'] as String,
+              child: Text((row['display_name'] as String?)?.isNotEmpty == true ? row['display_name'] as String : 'Öğrenci'),
+            )).toList(),
+            onChanged: (value) => refresh(() => studentId = value),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () async {
+            if (parentId == null || studentId == null) return;
+            try {
+              await Supabase.instance.client.from('guardian_student_links').upsert({
+                'institution_id': adminInstitutionId,
+                'parent_user_id': parentId,
+                'student_user_id': studentId,
+                'created_by': Supabase.instance.client.auth.currentUser!.id,
+                'status': 'active',
+              }, onConflict: 'institution_id,parent_user_id,student_user_id');
+              if (dialogContext.mounted) Navigator.pop(dialogContext);
+              await _loadInstitutionAdminData();
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Veli ve öğrenci eşleştirildi.')));
+            } on PostgrestException catch (e) {
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Eşleştirme yapılamadı: ${e.message}')));
+            }
+          }, child: const Text('Eşleştir')),
+        ],
+      )),
+    );
   }
 
   Future<void> _assignInstitutionStudent() async {
@@ -1892,12 +1955,19 @@ class _StudentHomeState extends State<StudentHome> {
             Wrap(spacing: 8, runSpacing: 8, children: [
               Chip(avatar: const Icon(Icons.supervisor_account, size: 16), label: Text('${institutionCoaches.length} koç')),
               Chip(avatar: const Icon(Icons.school_outlined, size: 16), label: Text('${institutionStudents.length} öğrenci')),
+              Chip(avatar: const Icon(Icons.family_restroom, size: 16), label: Text('${institutionParents.length} veli')),
               Chip(avatar: const Icon(Icons.link, size: 16), label: Text('${institutionAssignments.length} aktif atama')),
             ]),
             SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
               onPressed: _createInstitutionInvite,
               icon: const Icon(Icons.key_outlined),
-              label: const Text('Koç / öğrenci davet kodu oluştur'),
+              label: const Text('Üye davet kodu oluştur'),
+            )),
+            const SizedBox(height: 8),
+            SizedBox(width: double.infinity, child: OutlinedButton.icon(
+              onPressed: _assignGuardianStudent,
+              icon: const Icon(Icons.family_restroom),
+              label: const Text('Veli-öğrenci eşleştir'),
             )),
             const SizedBox(height: 8),
             SizedBox(width: double.infinity, child: OutlinedButton.icon(
