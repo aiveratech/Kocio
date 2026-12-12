@@ -273,7 +273,8 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
   bool recoveryMode = false;
   bool isPlatformOwner = false;
   String? activeRole;
-  List<String> availableRoles = [];
+  List<Map<String, String>> availableWorkspaces = [];
+  String? selectedInstitutionId;
   Future<void> _resolveSession() async {
     final user = supabaseConfigured ? Supabase.instance.client.auth.currentUser : null;
     if (user == null) {
@@ -291,26 +292,45 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
       final isOwner = platformAdmin != null &&
           const ['owner', 'super_admin'].contains(platformAdmin['admin_role']?.toString());
       final rows = await Supabase.instance.client.from('memberships')
-          .select('role').eq('user_id', user.id).eq('status', 'active');
-      final roles = (rows as List)
-          .map((row) => row['role']?.toString() ?? '')
-          .where((role) => const ['institution_admin', 'coach', 'parent', 'student'].contains(role))
-          .toSet().toList();
+          .select('role,institution_id')
+          .eq('user_id', user.id).eq('status', 'active');
+      final memberships = List<Map<String, dynamic>>.from(rows)
+          .where((row) => const ['institution_admin', 'coach', 'parent', 'student']
+              .contains(row['role']?.toString()))
+          .toList();
+      final institutionIds = memberships
+          .map((row) => row['institution_id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty).toSet().toList();
+      final institutionRows = institutionIds.isEmpty
+          ? <dynamic>[]
+          : await Supabase.instance.client.from('institutions')
+              .select('id,name').inFilter('id', institutionIds);
+      final institutionNames = {
+        for (final item in institutionRows)
+          item['id'].toString(): item['name']?.toString() ?? 'Kurum'
+      };
       const priority = ['institution_admin', 'coach', 'parent', 'student'];
-      roles.sort((a, b) => priority.indexOf(a).compareTo(priority.indexOf(b)));
+      memberships.sort((a, b) => priority.indexOf(a['role'].toString())
+          .compareTo(priority.indexOf(b['role'].toString())));
+      final workspaces = memberships.map((row) => <String, String>{
+        'role': row['role'].toString(),
+        'institutionId': row['institution_id'].toString(),
+        'institutionName': institutionNames[row['institution_id'].toString()] ?? 'Kurum',
+      }).toList();
       // A profile without an institution membership is a valid independent
       // learner account. Membership roles still take precedence for institution
       // workspaces; platform admins are routed separately below.
       final profile = await Supabase.instance.client.from('profiles')
           .select('id').eq('id', user.id).maybeSingle();
-      String? resolvedRole = roles.isNotEmpty ? roles.first : null;
+      String? resolvedRole = workspaces.isNotEmpty ? workspaces.first['role'] : null;
       if (resolvedRole == null) {
         resolvedRole = profile != null ? 'student' : 'unassigned';
       }
       if (mounted) setState(() {
         isPlatformOwner = isOwner;
-        availableRoles = roles;
-        activeRole = roles.length > 1 ? null : resolvedRole;
+        availableWorkspaces = workspaces;
+        activeRole = workspaces.length > 1 ? null : resolvedRole;
+        selectedInstitutionId = workspaces.length == 1 ? workspaces.first['institutionId'] : null;
         resolving = false;
       });
     } catch (_) {
@@ -341,27 +361,33 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
     });
     final role = activeRole;
     if (isPlatformOwner) return const KocioPlatformAdminHome();
-    if (role == null && availableRoles.length > 1) {
+    if (role == null && availableWorkspaces.length > 1) {
       return KocioWorkspaceRoleChooser(
-        roles: availableRoles,
-        onSelected: (selected) => setState(() => activeRole = selected),
+        workspaces: availableWorkspaces,
+        onSelected: (selected) => setState(() {
+          activeRole = selected['role'];
+          selectedInstitutionId = selected['institutionId'];
+        }),
       );
     }
     if (role == null) return const KocioLoginScreen();
     if (role == 'unassigned') return const KocioUnassignedScreen();
-    return StudentHome(initialRole: role);
+    return StudentHome(
+      initialRole: role,
+      initialInstitutionId: selectedInstitutionId,
+    );
   }
 }
 
 class KocioWorkspaceRoleChooser extends StatelessWidget {
   const KocioWorkspaceRoleChooser({
     super.key,
-    required this.roles,
+    required this.workspaces,
     required this.onSelected,
   });
 
-  final List<String> roles;
-  final ValueChanged<String> onSelected;
+  final List<Map<String, String>> workspaces;
+  final ValueChanged<Map<String, String>> onSelected;
 
   String _label(String role) => switch (role) {
     'student' => 'Öğrenci hesabı',
@@ -398,18 +424,23 @@ class KocioWorkspaceRoleChooser extends StatelessWidget {
         const SizedBox(height: 8),
         const Text('Hesabına tanımlı yetkili çalışma alanlarından birini seç.'),
         const SizedBox(height: 20),
-        ...roles.map((role) => Card(
-          child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-            leading: CircleAvatar(
-              backgroundColor: blue.withValues(alpha: .10),
-              child: Icon(_icon(role), color: blue),
+        ...workspaces.map((workspace) {
+          final role = workspace['role'] ?? '';
+          final institutionName = workspace['institutionName'] ?? 'Kurum';
+          return Card(
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              leading: CircleAvatar(
+                backgroundColor: blue.withValues(alpha: .10),
+                child: Icon(_icon(role), color: blue),
+              ),
+              title: Text(_label(role), style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
+              subtitle: Text(institutionName),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => onSelected(workspace),
             ),
-            title: Text(_label(role), style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => onSelected(role),
-          ),
-        )),
+          );
+        }),
       ],
     ),
   );
@@ -1308,8 +1339,13 @@ class _AccountAccessDialogState extends State<AccountAccessDialog> {
   }
 }
 class StudentHome extends StatefulWidget {
-  const StudentHome({super.key, this.initialRole = 'student'});
+  const StudentHome({
+    super.key,
+    this.initialRole = 'student',
+    this.initialInstitutionId,
+  });
   final String initialRole;
+  final String? initialInstitutionId;
   @override
   State<StudentHome> createState() => _StudentHomeState();
 }
@@ -1897,7 +1933,11 @@ class _StudentHomeState extends State<StudentHome> {
         });
         return;
       }
-      final institutionId = institutionIds.first;
+      final requestedInstitutionId = widget.initialInstitutionId;
+      final institutionId = requestedInstitutionId != null &&
+              institutionIds.contains(requestedInstitutionId)
+          ? requestedInstitutionId
+          : institutionIds.first;
       final institutionRows = await client.from('institutions')
           .select('id,name').eq('id', institutionId).limit(1);
       final memberRows = await client.from('memberships')
