@@ -40,4 +40,14 @@ void main() {
     expect(find.text('Akıllı haftalık plan'), findsOneWidget);
     expect(find.text('Plan oluştur'), findsOneWidget);
   });
+
+  testWidgets('Koç iletişim ekranı görünür', (tester) async {
+    await tester.pumpWidget(const KocioApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Koç'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Koçumla sohbet'), findsOneWidget);
+  });
 }

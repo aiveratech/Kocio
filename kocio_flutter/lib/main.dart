@@ -923,7 +923,7 @@ class _StudentHomeState extends State<StudentHome> {
       final client = Supabase.instance.client;
       final examRows = await client.from('exam_records').select('name,taken_at,correct,wrong,empty').eq('student_user_id', studentId).order('taken_at', ascending: false).limit(10);
       final topicRows = await client.from('topic_progress').select('subject,topic,percent,completed').eq('student_user_id', studentId).order('percent', ascending: true).limit(30);
-      final taskRows = await client.from('study_tasks').select('title,subject,minutes,status,created_at').eq('student_user_id', studentId).eq('source', 'coach').order('created_at', ascending: false).limit(30);
+      final taskRows = await client.from('study_tasks').select('id,title,subject,minutes,status,created_at').eq('student_user_id', studentId).eq('source', 'coach').order('created_at', ascending: false).limit(30);
       final weekPlanRows = await client.from('week_plan_entries').select('day,subject,task,minutes,done').eq('student_user_id', studentId);
       final noteRows = await client.from('student_notes').select('content,updated_at').eq('student_user_id', studentId).order('updated_at', ascending: false).limit(10);
       final focusRows = await client.from('focus_sessions').select('session_date,minutes').eq('student_user_id', studentId).order('session_date', ascending: false).limit(30);
@@ -1012,7 +1012,17 @@ class _StudentHomeState extends State<StudentHome> {
                   leading: Icon(row['status'] == 'completed' ? Icons.check_circle : Icons.pending_actions, color: row['status'] == 'completed' ? Colors.green : blue),
                   title: Text(row['title'] as String? ?? 'Görev'),
                   subtitle: Text('${row['subject'] ?? 'Genel'} • ${row['minutes'] ?? 0} dk'),
-                  trailing: Text(row['status'] == 'completed' ? 'Tamamlandı' : 'Bekliyor', style: const TextStyle(fontSize: 11)),
+                  trailing: Wrap(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.comment_outlined, size: 20),
+                        tooltip: 'Görev yorumları',
+                        onPressed: row['id'] == null ? null : () => _openCloudTaskComments(row['id'].toString()),
+                      ),
+                      Text(row['status'] == 'completed' ? 'Tamamlandı' : 'Bekliyor', style: const TextStyle(fontSize: 11)),
+                    ],
+                  ),
                 )),
               ]),
             ),
@@ -1110,6 +1120,295 @@ class _StudentHomeState extends State<StudentHome> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Geri bildirimler alınamadı: ${e.message}')));
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Geri bildirimler alınamadı.')));
+    }
+  }
+
+  Future<void> _openCloudCoachChat(Map<String, dynamic> studentRow) async {
+    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) return;
+    final client = Supabase.instance.client;
+    final studentId = studentRow['id']?.toString();
+    final coachId = client.auth.currentUser!.id;
+    if (studentId == null || studentId.isEmpty) return;
+    try {
+      final rows = await client.from('coaching_messages')
+          .select('sender_user_id,body,created_at')
+          .eq('student_user_id', studentId)
+          .eq('coach_user_id', coachId)
+          .order('created_at', ascending: true);
+      final messages = List<Map<String, dynamic>>.from(rows);
+      if (!mounted) return;
+      final controller = TextEditingController();
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            title: Text('Sohbet · ${studentRow['display_name'] ?? 'Öğrenci'}'),
+            content: SizedBox(
+              width: 520,
+              height: 420,
+              child: Column(children: [
+                Expanded(
+                  child: messages.isEmpty
+                      ? const Center(child: Text('Henüz mesaj yok. İlk mesajı gönderin.', style: TextStyle(color: Colors.blueGrey)))
+                      : ListView.builder(
+                          itemCount: messages.length,
+                          itemBuilder: (_, index) {
+                            final message = messages[index];
+                            final mine = message['sender_user_id'] == coachId;
+                            return Align(
+                              alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+                              child: Container(
+                                constraints: const BoxConstraints(maxWidth: 360),
+                                margin: const EdgeInsets.symmetric(vertical: 4),
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: mine ? blue : const Color(0xFFEFF3F8),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  message['body'].toString(),
+                                  style: TextStyle(color: mine ? Colors.white : navy),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: controller,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Mesaj',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ]),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Kapat')),
+              FilledButton.icon(
+                onPressed: () async {
+                  final body = controller.text.trim();
+                  if (body.isEmpty) return;
+                  try {
+                    await client.from('coaching_messages').insert({
+                      'student_user_id': studentId,
+                      'coach_user_id': coachId,
+                      'sender_user_id': coachId,
+                      'body': body,
+                    });
+                    controller.clear();
+                    final sent = await client.from('coaching_messages')
+                        .select('sender_user_id,body,created_at')
+                        .eq('student_user_id', studentId)
+                        .eq('coach_user_id', coachId)
+                        .order('created_at', ascending: true);
+                    setDialogState(() => messages
+                      ..clear()
+                      ..addAll(List<Map<String, dynamic>>.from(sent)));
+                  } on PostgrestException catch (e) {
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Mesaj gönderilemedi: ${e.message}')));
+                  }
+                },
+                icon: const Icon(Icons.send),
+                label: const Text('Gönder'),
+              ),
+            ],
+          ),
+        ),
+      );
+      controller.dispose();
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sohbet açılmadı: ${e.message}')));
+    }
+  }
+
+  Future<void> _openCloudChatForMe() async {
+    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önce KOCIO hesabına giriş yapmalısın.')));
+      return;
+    }
+    final client = Supabase.instance.client;
+    final studentId = client.auth.currentUser!.id;
+    try {
+      final rows = await client.from('coaching_messages')
+          .select('coach_user_id,sender_user_id,body,created_at')
+          .eq('student_user_id', studentId)
+          .order('created_at', ascending: true);
+      final messages = List<Map<String, dynamic>>.from(rows);
+      String? activeCoachId = messages.isEmpty
+          ? null
+          : messages.last['coach_user_id']?.toString();
+      if (activeCoachId == null) {
+        final links = await client.from('coach_students')
+            .select('coach_user_id')
+            .eq('student_user_id', studentId)
+            .eq('status', 'active')
+            .limit(1);
+        if ((links as List).isNotEmpty) {
+          activeCoachId = links.first['coach_user_id']?.toString();
+        }
+      }
+      if (!mounted) return;
+      final controller = TextEditingController();
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            title: const Text('Koçumla sohbet'),
+            content: SizedBox(
+              width: 520,
+              height: 420,
+              child: Column(children: [
+                Expanded(
+                  child: messages.isEmpty
+                      ? const Center(child: Text('Henüz koçla mesajlaşmadınız.', style: TextStyle(color: Colors.blueGrey)))
+                      : ListView.builder(
+                          itemCount: messages.length,
+                          itemBuilder: (_, index) {
+                            final message = messages[index];
+                            final mine = message['sender_user_id'] == studentId;
+                            return Align(
+                              alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+                              child: Container(
+                                constraints: const BoxConstraints(maxWidth: 360),
+                                margin: const EdgeInsets.symmetric(vertical: 4),
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(color: mine ? blue : const Color(0xFFEFF3F8), borderRadius: BorderRadius.circular(12)),
+                                child: Text(message['body'].toString(), style: TextStyle(color: mine ? Colors.white : navy)),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: controller, maxLines: 3, decoration: const InputDecoration(labelText: 'Mesaj', border: OutlineInputBorder())),
+              ]),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Kapat')),
+              FilledButton.icon(
+                onPressed: () async {
+                  final body = controller.text.trim();
+                  if (body.isEmpty) return;
+                  final coachId = activeCoachId;
+                  if (coachId == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Mesaj göndermek için aktif bir koç ataması gerekir.')));
+                    return;
+                  }
+                  try {
+                    await client.from('coaching_messages').insert({
+                      'student_user_id': studentId,
+                      'coach_user_id': coachId,
+                      'sender_user_id': studentId,
+                      'body': body,
+                    });
+                    controller.clear();
+                    final sent = await client.from('coaching_messages')
+                        .select('coach_user_id,sender_user_id,body,created_at')
+                        .eq('student_user_id', studentId)
+                        .order('created_at', ascending: true);
+                    setDialogState(() => messages
+                      ..clear()
+                      ..addAll(List<Map<String, dynamic>>.from(sent)));
+                  } on PostgrestException catch (e) {
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Mesaj gönderilemedi: ${e.message}')));
+                  }
+                },
+                icon: const Icon(Icons.send),
+                label: const Text('Gönder'),
+              ),
+            ],
+          ),
+        ),
+      );
+      controller.dispose();
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sohbet yüklenemedi: ${e.message}')));
+    }
+  }
+
+  Future<void> _openCloudTaskComments(String taskId) async {
+    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) return;
+    final client = Supabase.instance.client;
+    final userId = client.auth.currentUser!.id;
+    try {
+      final rows = await client.from('task_comments')
+          .select('author_user_id,body,created_at')
+          .eq('task_id', taskId)
+          .order('created_at', ascending: true);
+      final comments = List<Map<String, dynamic>>.from(rows);
+      if (!mounted) return;
+      final controller = TextEditingController();
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            title: const Text('Görev yorumları'),
+            content: SizedBox(
+              width: 520,
+              height: 380,
+              child: Column(children: [
+                Expanded(
+                  child: comments.isEmpty
+                      ? const Center(child: Text('Henüz görev yorumu yok.', style: TextStyle(color: Colors.blueGrey)))
+                      : ListView.builder(
+                          itemCount: comments.length,
+                          itemBuilder: (_, index) {
+                            final comment = comments[index];
+                            final mine = comment['author_user_id'] == userId;
+                            return Align(
+                              alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+                              child: Container(
+                                constraints: const BoxConstraints(maxWidth: 380),
+                                margin: const EdgeInsets.symmetric(vertical: 4),
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(color: mine ? blue : const Color(0xFFEFF3F8), borderRadius: BorderRadius.circular(12)),
+                                child: Text(comment['body'].toString(), style: TextStyle(color: mine ? Colors.white : navy)),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: controller, maxLines: 3, decoration: const InputDecoration(labelText: 'Yorum', border: OutlineInputBorder())),
+              ]),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Kapat')),
+              FilledButton.icon(
+                onPressed: () async {
+                  final body = controller.text.trim();
+                  if (body.isEmpty) return;
+                  try {
+                    await client.from('task_comments').insert({
+                      'task_id': taskId,
+                      'author_user_id': userId,
+                      'body': body,
+                    });
+                    controller.clear();
+                    final sent = await client.from('task_comments')
+                        .select('author_user_id,body,created_at')
+                        .eq('task_id', taskId)
+                        .order('created_at', ascending: true);
+                    setDialogState(() => comments
+                      ..clear()
+                      ..addAll(List<Map<String, dynamic>>.from(sent)));
+                  } on PostgrestException catch (e) {
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Yorum gönderilemedi: ${e.message}')));
+                  }
+                },
+                icon: const Icon(Icons.send),
+                label: const Text('Gönder'),
+              ),
+            ],
+          ),
+        ),
+      );
+      controller.dispose();
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Görev yorumları açılamadı: ${e.message}')));
     }
   }
 
@@ -1296,15 +1595,26 @@ class _StudentHomeState extends State<StudentHome> {
                   leading: Icon(done ? Icons.check_circle : Icons.assignment_outlined, color: done ? Colors.green : blue),
                   title: Text(row['title'] as String),
                   subtitle: Text('${row['subject']} • ${row['minutes']} dk • ${done ? 'Tamamlandı' : 'Bekliyor'}'),
-                  trailing: done ? null : IconButton(icon: const Icon(Icons.check_circle_outline), tooltip: 'Tamamlandı işaretle', onPressed: () async {
-                    try {
-                      await Supabase.instance.client.from('study_tasks').update({'status': 'completed'}).eq('id', row['id']).eq('student_user_id', Supabase.instance.client.auth.currentUser!.id);
-                      if (dialogContext.mounted) Navigator.pop(dialogContext);
-                      if (mounted) _loadStudentCloudTasks();
-                    } catch (_) {
-                      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Görev güncellenemedi.')));
-                    }
-                  }),
+                  trailing: Wrap(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.comment_outlined),
+                        tooltip: 'Görev yorumları',
+                        onPressed: () => _openCloudTaskComments(row['id'].toString()),
+                      ),
+                      if (!done)
+                        IconButton(icon: const Icon(Icons.check_circle_outline), tooltip: 'Tamamlandı işaretle', onPressed: () async {
+                          try {
+                            await Supabase.instance.client.from('study_tasks').update({'status': 'completed'}).eq('id', row['id']).eq('student_user_id', Supabase.instance.client.auth.currentUser!.id);
+                            if (dialogContext.mounted) Navigator.pop(dialogContext);
+                            if (mounted) _loadStudentCloudTasks();
+                          } catch (_) {
+                            if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Görev güncellenemedi.')));
+                          }
+                        }),
+                    ],
+                  ),
                 );
               }).toList()),
           ),
@@ -1345,7 +1655,13 @@ class _StudentHomeState extends State<StudentHome> {
             leading: const CircleAvatar(child: Icon(Icons.school_outlined)),
             title: Text((item['display_name'] as String?)?.isNotEmpty == true ? item['display_name'] as String : 'İsimsiz öğrenci'),
             subtitle: Text('${item['exam_goal'] ?? 'Sınav hedefi yok'} • ${item['target_note'] ?? 'Hedef belirtilmedi'}'),
-            trailing: Wrap(children: [IconButton(tooltip: 'Haftalık rapor', icon: const Icon(Icons.summarize_outlined, color: blue), onPressed: () => _showWeeklyStudentReport(item)), IconButton(tooltip: 'Çalışma planı oluştur', icon: const Icon(Icons.auto_awesome, color: blue), onPressed: () => _createSuggestedCoachPlan(item)), IconButton(tooltip: 'Geri bildirim gönder', icon: const Icon(Icons.rate_review_outlined, color: blue), onPressed: () => _sendCloudFeedback(item)), IconButton(tooltip: 'Görev ata', icon: const Icon(Icons.add_task, color: blue), onPressed: () => _assignCloudTask(item))]),
+            trailing: Wrap(children: [
+              IconButton(tooltip: 'Haftalık rapor', icon: const Icon(Icons.summarize_outlined, color: blue), onPressed: () => _showWeeklyStudentReport(item)),
+              IconButton(tooltip: 'Çalışma planı oluştur', icon: const Icon(Icons.auto_awesome, color: blue), onPressed: () => _createSuggestedCoachPlan(item)),
+              IconButton(tooltip: 'Geri bildirim gönder', icon: const Icon(Icons.rate_review_outlined, color: blue), onPressed: () => _sendCloudFeedback(item)),
+              IconButton(tooltip: 'Görev ata', icon: const Icon(Icons.add_task, color: blue), onPressed: () => _assignCloudTask(item)),
+              IconButton(tooltip: 'Öğrenciyle sohbet', icon: const Icon(Icons.chat_outlined, color: blue), onPressed: () => _openCloudCoachChat(item)),
+            ]),
           )),
         ],
       ]))),
@@ -3353,6 +3669,8 @@ class _StudentHomeState extends State<StudentHome> {
     const SizedBox(height: 14),
     _sectionTitle('Koç geri bildirimleri'),
     const Text('Koç görüşmesinden sonra alınan notları ve kararlaştırılan adımları kaydet.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+    const SizedBox(height: 8),
+    SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: _openCloudChatForMe, icon: const Icon(Icons.chat_outlined), label: const Text('Koçumla sohbet'))),
     const SizedBox(height: 8),
     SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _addCoachFeedback, icon: const Icon(Icons.rate_review_outlined), label: const Text('Geri bildirim kaydet'))),
     if (coachFeedbacks.isEmpty)
