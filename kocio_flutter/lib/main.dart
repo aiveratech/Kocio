@@ -738,7 +738,7 @@ class _StudentHomeState extends State<StudentHome> {
       final profiles = profileIds.isEmpty ? <dynamic>[] : await client
           .from('profiles').select('id,display_name,exam_goal,target_note')
           .inFilter('id', profileIds);
-      final profileMap = {for (final row in profiles as List) row['id'] as String: Map<String, dynamic>.from(row)};
+      final profileMap = {for (final row in profiles) row['id'] as String: Map<String, dynamic>.from(row)};
       final coaches = coachIds.map((id) => profileMap[id] ?? {'id': id, 'display_name': 'İsimsiz koç'}).toList();
       final students = studentIds.map((id) => profileMap[id] ?? {'id': id, 'display_name': 'İsimsiz öğrenci'}).toList();
       final assignments = await client.from('coach_students')
