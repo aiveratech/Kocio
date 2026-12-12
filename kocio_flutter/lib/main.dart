@@ -666,7 +666,7 @@ class _StudentHomeState extends State<StudentHome> {
   List<Map<String, dynamic>> institutionAssignments = [];
 
   @override
-  void initState() {\n    super.initState();\n    tab = widget.initialRole == 'coach' ? 3 : widget.initialRole == 'institution_admin' ? 7 : 0;\n    _load();\n  }
+  void initState() {\n    super.initState();\n    tab = (widget.initialRole == 'coach' || widget.initialRole == 'institution_admin') ? 7 : 0;\n    _load();\n  }
 
   void _resetAccountData() {
     student = 'Demo Öğrenci';
