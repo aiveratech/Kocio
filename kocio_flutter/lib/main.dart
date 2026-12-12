@@ -192,8 +192,9 @@ class CoachAssignment {
 }
 
 class AccountAccessDialog extends StatefulWidget {
-  const AccountAccessDialog({super.key, this.onAuthenticated});
+  const AccountAccessDialog({super.key, this.onAuthenticated, this.onSignedOut});
   final Future<void> Function()? onAuthenticated;
+  final Future<void> Function()? onSignedOut;
   @override
   State<AccountAccessDialog> createState() => _AccountAccessDialogState();
 }
@@ -253,8 +254,13 @@ class _AccountAccessDialogState extends State<AccountAccessDialog> {
   }
   Future<void> signOut() async {
     setState(() => busy = true);
-    try { await Supabase.instance.client.auth.signOut(); if (mounted) Navigator.of(context).pop(); }
-    catch (_) { setState(() => errorText = 'Oturum kapatılamadı. Tekrar dene.'); }
+    try {
+      await Supabase.instance.client.auth.signOut();
+      await widget.onSignedOut?.call();
+      if (mounted) Navigator.of(context).pop();
+    } catch (_) {
+      if (mounted) setState(() => errorText = 'Oturum kapatılamadı. Tekrar dene.');
+    }
     finally { if (mounted) setState(() => busy = false); }
   }
 
@@ -364,6 +370,46 @@ class _StudentHomeState extends State<StudentHome> {
 
   @override
   void initState() { super.initState(); _load(); }
+
+  Future<void> _handleSignedOut() async {
+    // Never leave the previous account's private dashboard visible after logout.
+    final p = await SharedPreferences.getInstance();
+    for (final key in [
+      'student', 'studentId', 'institutionName', 'coachName', 'examGoal',
+      'examGoals', 'targetNote', 'tasks', 'notes', 'coachingHistory',
+      'coachAgenda', 'coachFeedbacks', 'coachAssignments', 'exams', 'topics',
+      'weeklyGoalHours', 'focusSessions', 'weekPlan',
+    ]) {
+      await p.remove(key);
+    }
+    focusTicker?.cancel();
+    if (!mounted) return;
+    setState(() {
+      student = 'Demo Öğrenci';
+      studentId = '';
+      institutionName = '';
+      coachName = '';
+      examGoal = 'KPSS';
+      examGoals = ['KPSS'];
+      targetNote = 'Hedefini belirle';
+      tasks = [];
+      notes = [];
+      coachingHistory = [];
+      coachAgenda = [];
+      coachFeedbacks = [];
+      coachAssignments = [];
+      exams = [];
+      topics = [];
+      focusSessions = [];
+      weekPlan = [];
+      weeklyGoalHours = 24;
+      tab = 0;
+      focusRunning = false;
+      focusSeconds = 25 * 60;
+      loaded = true;
+    });
+  }
+
   Future<void> _load() async {
     final p = await SharedPreferences.getInstance();
     if (!mounted) return;
@@ -611,7 +657,7 @@ class _StudentHomeState extends State<StudentHome> {
           const SizedBox(width: 12),
           const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('KOCIO', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1, color: navy)), Text('Öğrenci çalışma merkezi', style: TextStyle(fontSize: 11, color: Colors.blueGrey))]),
         ]),
-        actions: [IconButton(tooltip: 'KOCIO hesabı', onPressed: () => showDialog<void>(context: context, builder: (_) => AccountAccessDialog(onAuthenticated: _syncProfileToCloud)), icon: const Icon(Icons.account_circle_outlined)), IconButton(tooltip: 'Profil ve hedefler', onPressed: _editProfile, icon: const Icon(Icons.edit_outlined))],
+        actions: [IconButton(tooltip: 'KOCIO hesabı', onPressed: () => showDialog<void>(context: context, builder: (_) => AccountAccessDialog(onAuthenticated: _syncProfileToCloud, onSignedOut: _handleSignedOut)), icon: const Icon(Icons.account_circle_outlined)), IconButton(tooltip: 'Profil ve hedefler', onPressed: _editProfile, icon: const Icon(Icons.edit_outlined))],
       ),
       body: SafeArea(child: loaded ? pages[tab] : const Center(child: CircularProgressIndicator())),
       bottomNavigationBar: NavigationBar(
