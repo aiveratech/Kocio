@@ -297,8 +297,15 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
           .toSet().toList();
       const priority = ['institution_admin', 'coach', 'parent', 'student'];
       roles.sort((a, b) => priority.indexOf(a).compareTo(priority.indexOf(b)));
+      // A profile without an institution membership is a valid independent
+      // learner account. Membership roles still take precedence for institution
+      // workspaces; platform admins are routed separately below.
+      final profile = await Supabase.instance.client.from('profiles')
+          .select('id').eq('id', user.id).maybeSingle();
       String? resolvedRole = roles.isNotEmpty ? roles.first : null;
-      if (resolvedRole == null) resolvedRole = 'unassigned';
+      if (resolvedRole == null) {
+        resolvedRole = profile != null ? 'student' : 'unassigned';
+      }
       if (mounted) setState(() {
         isPlatformOwner = isOwner;
         activeRole = resolvedRole;
