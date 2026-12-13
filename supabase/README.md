@@ -2,26 +2,37 @@
 
 This directory contains the database schema and security migrations used by the KOCIO Flutter application.
 
-## Important: migration sequence
+## Important: migration sequence and reconciliation
 
 **Do not stop after `0001_initial_schema.sql` and `0002_security_hardening.sql`.** The Flutter application uses later schema objects and RPC functions for institution invitations, guardian consent, independent coaching, platform administration, and institution management.
 
-Apply every file in `migrations/` in filename/lexicographic order, from the first `0001_...` file through the latest timestamped migration. Do not skip files or apply them out of order.
+The repository currently contains 35 migration files. The connected KOCIO Supabase project reports 37 applied migration-history entries. Two applied entries are not represented as standalone files in this repository:
 
-For a development or staging project, prefer the Supabase CLI migration workflow:
+- `20261212121250_add_exam_structure_source_metadata`
+- `20261212204832_fix_guardian_student_report_query`
+
+The live migration history also uses timestamp versions for the early migrations, while this repository currently names those files with `0001_` through `0023_` prefixes. This is migration-history drift and must be reconciled before applying additional migrations.
+
+**Do not run `supabase db push`, replay all SQL files, or mark migrations as applied until the two missing migration definitions and the version mapping have been recovered and reviewed.** The connected database already contains the resulting objects, but the repository must also preserve the exact source history so future environments can be built reproducibly.
+
+For the next safe step, recover the original SQL for the two missing entries from version control or the migration author, compare it with the live schema, restore the missing files with their original version identifiers, and verify the repository-to-database migration mapping. Do not fabricate replacement SQL from the current schema.
+
+## Normal migration workflow after reconciliation
+
+For a fresh development or staging project, prefer the Supabase CLI migration workflow:
 
 1. Confirm the linked Supabase project is the intended development/staging project.
 2. Back up the database before applying changes to any project with existing data.
 3. Review the pending migration list with `supabase migration list`.
-4. Apply pending migrations with `supabase db push`.
+4. Apply only reviewed pending migrations with `supabase db push`.
 5. Review the migration list again and confirm that every repository migration is recorded as applied.
 6. Run the permission checks below with separate test accounts for platform admin, institution admin, coach, student, and parent.
 
-If migrations were previously pasted manually into the SQL Editor, do not blindly run the complete sequence again. First reconcile the actual database schema and the migration history with the repository; manual SQL execution may not be recorded in the CLI migration history.
+If migrations were previously pasted manually into the SQL Editor, do not blindly run the complete sequence again. First reconcile the actual database schema and migration history with the repository; manual SQL execution may not be recorded in the CLI migration history.
 
 ## What the migrations cover
 
-The ordered migration set includes:
+The migration set includes:
 
 - Core institutions, profiles, memberships, coach/student relationships, study tasks, exams, topic progress, feedback, and audit events.
 - Row Level Security (RLS), function privilege hardening, and caller-bound security-definer helpers.
@@ -30,8 +41,6 @@ The ordered migration set includes:
 - Guardian/student links, consent-based parent access, and student report access.
 - Platform administrator foundation, overview RPCs, institution management, and institution-admin invitations.
 - Independent coach consent and student/report access workflows.
-
-The migration directory is the source of truth for the exact migration files and their order.
 
 ## Application configuration
 
@@ -42,11 +51,13 @@ The migration directory is the source of truth for the exact migration files and
 5. Keep privileged onboarding, account provisioning, and role assignment in trusted server-side functions. Never let a public mobile client grant itself coach, parent, or institution-admin privileges.
 6. Do not use a device-local KOCIO student code as a credential or access token.
 
-## Important deployment status
+## Deployment and security status
 
 Repository migrations are source files; their presence in GitHub does **not** prove that they have been applied to a live Supabase project. Verify the target project's migration history and schema before testing the app against it.
 
 Do not use real student or guardian data until the migration sequence, RLS policies, authentication flows, and role boundaries have been validated in a non-production environment.
+
+The current Supabase security checks also report leaked-password protection as disabled, authenticated access to several `SECURITY DEFINER` functions, and multiple permissive RLS policies. These findings require function-by-function authorization review and policy consolidation; do not remove `EXECUTE` grants indiscriminately because some RPCs are intentionally used by authenticated app users and perform their own role/consent checks.
 
 ## Minimum manual permission test matrix
 
