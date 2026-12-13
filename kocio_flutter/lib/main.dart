@@ -1406,6 +1406,53 @@ class _AccountAccessDialogState extends State<AccountAccessDialog> {
     );
   }
 }
+String _formatCumulativeExamAnalysis(List<Map<String, dynamic>> exams) {
+  final subjects = <String, Map<String, int>>{};
+  final topicTotals = <String, Map<String, Map<String, int>>>{};
+  for (final exam in exams) {
+    final rows = (exam['subject_results'] as List?) ?? const [];
+    for (final rawSubject in rows) {
+      if (rawSubject is! Map) continue;
+      final subject = Map<String, dynamic>.from(rawSubject);
+      final name = (subject['subject'] ?? 'Ders').toString();
+      final correct = (subject['correct'] as num?)?.toInt() ?? 0;
+      final wrong = (subject['wrong'] as num?)?.toInt() ?? 0;
+      final empty = (subject['empty'] as num?)?.toInt() ?? 0;
+      final total = subjects.putIfAbsent(name, () => {'correct': 0, 'wrong': 0, 'empty': 0});
+      total['correct'] = total['correct']! + correct;
+      total['wrong'] = total['wrong']! + wrong;
+      total['empty'] = total['empty']! + empty;
+      final topicRows = (subject['topicResults'] as List?) ?? const [];
+      for (final rawTopic in topicRows) {
+        if (rawTopic is! Map) continue;
+        final topic = Map<String, dynamic>.from(rawTopic);
+        final topicName = (topic['topic'] ?? 'Konu').toString();
+        final topicMap = topicTotals.putIfAbsent(name, () => {});
+        final counts = topicMap.putIfAbsent(topicName, () => {'correct': 0, 'wrong': 0, 'empty': 0});
+        counts['correct'] = counts['correct']! + ((topic['correct'] as num?)?.toInt() ?? 0);
+        counts['wrong'] = counts['wrong']! + ((topic['wrong'] as num?)?.toInt() ?? 0);
+        counts['empty'] = counts['empty']! + ((topic['empty'] as num?)?.toInt() ?? 0);
+      }
+    }
+  }
+  if (subjects.isEmpty) return 'Ders bazlı sonuç henüz bulunmuyor.';
+  final lines = <String>[];
+  for (final entry in subjects.entries.toList()..sort((a, b) => a.key.compareTo(b.key))) {
+    final counts = entry.value;
+    final net = counts['correct']! - counts['wrong']! / 4;
+    lines.add('${entry.key}: ${counts['correct']}D · ${counts['wrong']}Y · ${counts['empty']}B · ${net.toStringAsFixed(2)} net');
+    final topics = topicTotals[entry.key];
+    if (topics != null) {
+      for (final topic in topics.entries.toList()..sort((a, b) => a.key.compareTo(b.key))) {
+        final t = topic.value;
+        final topicNet = t['correct']! - t['wrong']! / 4;
+        lines.add('  • ${topic.key}: ${t['correct']}D · ${t['wrong']}Y · ${t['empty']}B · ${topicNet.toStringAsFixed(2)} net');
+      }
+    }
+  }
+  return lines.join('\\n');
+}
+
 String _formatExamReport(Map<String, dynamic> exam) {
   final lines = <String>[
     '${exam['name'] ?? 'Deneme'} · ${exam['correct'] ?? 0}D ${exam['wrong'] ?? 0}Y · ${exam['taken_at'] ?? ''}'.trim(),
@@ -2079,6 +2126,7 @@ class _StudentHomeState extends State<StudentHome> {
                 ListTile(title: const Text('Sınav hedefi'), subtitle: Text((report['exam_goal'] ?? 'Belirtilmedi').toString())),
                 if ((report['target_note'] as String?)?.isNotEmpty == true)
                   ListTile(title: const Text('Öğrenci hedefi'), subtitle: Text(report['target_note'] as String)),
+                ListTile(title: const Text('Tüm denemelerde ders ve konu toplamı'), subtitle: Text(_formatCumulativeExamAnalysis(exams))),
                 ListTile(title: const Text('Deneme ve konu analizleri'), subtitle: Text(exams.isEmpty ? 'Henüz deneme kaydı yok.' : exams.take(10).map(_formatExamReport).join('\\n\\n'))),
                 ListTile(title: const Text('Konu ilerlemesi'), subtitle: Text(topics.isEmpty ? 'Henüz konu kaydı yok.' : topics.take(20).map((e) => '${e['subject']}: ${e['topic']} · %${e['percent'] ?? 0}').join('\n'))),
                 ListTile(title: const Text('Çalışma görevleri'), subtitle: Text(tasks.isEmpty ? 'Görev kaydı yok.' : tasks.take(20).map((e) => '${e['title']} · ${e['subject']} · ${e['minutes']} dk · ${e['status'] ?? ''}').join('\n'))),
@@ -2618,6 +2666,7 @@ class _StudentHomeState extends State<StudentHome> {
                     children: [
                       if ((report['target_note'] as String?)?.isNotEmpty == true)
                         ListTile(title: const Text('Öğrenci hedefi'), subtitle: Text(report['target_note'] as String)),
+                ListTile(title: const Text('Tüm denemelerde ders ve konu toplamı'), subtitle: Text(_formatCumulativeExamAnalysis(exams))),
                 ListTile(title: const Text('Deneme ve konu analizleri'), subtitle: Text(exams.isEmpty ? 'Henüz deneme kaydı yok.' : exams.take(5).map(_formatExamReport).join('\\n\\n'))),
                       ListTile(title: const Text('Konu ilerlemesi'), subtitle: Text(topics.isEmpty ? 'Henüz konu kaydı yok.' : topics.take(12).map((e) => '${e['subject']}: ${e['topic']} · %${e['percent'] ?? 0}').join('\n'))),
                       ListTile(title: const Text('Çalışma görevleri'), subtitle: Text(tasks.isEmpty ? 'Görev kaydı yok.' : tasks.take(10).map((e) => '${e['title']} · ${e['subject']} · ${e['minutes']} dk').join('\n'))),
