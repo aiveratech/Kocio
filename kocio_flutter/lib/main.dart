@@ -22,6 +22,11 @@ const supabaseAnonKey = String.fromEnvironment(
 );
 bool get supabaseConfigured => supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
 
+bool hasActivePlatformAdminAccess(Map<String, dynamic>? admin) =>
+    admin != null &&
+    admin['status'] == 'active' &&
+    const ['owner', 'super_admin', 'support'].contains(admin['admin_role']?.toString());
+
 final _notificationPlugin = FlutterLocalNotificationsPlugin();
 
 Future<void> _initializeNotifications() async {
@@ -293,31 +298,31 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
   StreamSubscription<AuthState>? subscription;
   bool resolving = true;
   bool recoveryMode = false;
-  bool isPlatformOwner = false;
+  bool hasPlatformAdminAccess = false;
   String? activeRole;
   List<Map<String, String>> availableWorkspaces = [];
   String? selectedInstitutionId;
   Future<void> _resolveSession() async {
     final user = supabaseConfigured ? Supabase.instance.client.auth.currentUser : null;
     if (user == null) {
-      if (mounted) setState(() { activeRole = null; isPlatformOwner = false; resolving = false; });
+      if (mounted) setState(() { activeRole = null; hasPlatformAdminAccess = false; resolving = false; });
       return;
     }
     try {
       // Platform-level authority is checked independently from institution memberships.
       final platformAdmin = await Supabase.instance.client
           .from('platform_admins')
-          .select('admin_role')
+          .select('admin_role,status')
           .eq('user_id', user.id)
-          .eq('status', 'active')
           .maybeSingle();
-      final isOwner = platformAdmin != null &&
-          const ['owner', 'super_admin'].contains(platformAdmin['admin_role']?.toString());
+      final isOwner = hasActivePlatformAdminAccess(
+        platformAdmin == null ? null : Map<String, dynamic>.from(platformAdmin),
+      );
       // Platform owners must never be downgraded to a learner workspace by
       // failures in unrelated membership, guardian, or coach lookups.
       if (isOwner) {
         if (mounted) setState(() {
-          isPlatformOwner = true;
+          hasPlatformAdminAccess = true;
           availableWorkspaces = [];
           activeRole = null;
           selectedInstitutionId = null;
@@ -407,7 +412,7 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
         resolvedRole = profile != null ? 'student' : 'unassigned';
       }
       if (mounted) setState(() {
-        isPlatformOwner = isOwner;
+        hasPlatformAdminAccess = isOwner;
         availableWorkspaces = workspaces;
         activeRole = workspaces.length > 1 ? null : resolvedRole;
         selectedInstitutionId = workspaces.length == 1 ? workspaces.first['institutionId'] : null;
@@ -432,7 +437,7 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
           // Fall through to a restricted, authenticated account state below.
         }
         if (mounted) setState(() {
-          isPlatformOwner = false;
+          hasPlatformAdminAccess = false;
           availableWorkspaces = hasProfile
               ? [{
                   'role': 'student',
@@ -447,7 +452,7 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
       } else if (mounted) {
         setState(() {
           activeRole = null;
-          isPlatformOwner = false;
+          hasPlatformAdminAccess = false;
           resolving = false;
         });
       }
@@ -476,7 +481,7 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
       _resolveSession();
     });
     final role = activeRole;
-    if (isPlatformOwner) return const KocioPlatformAdminHome();
+    if (hasPlatformAdminAccess) return const KocioPlatformAdminHome();
     if (role == null && availableWorkspaces.length > 1) {
       return KocioWorkspaceRoleChooser(
         workspaces: availableWorkspaces,
@@ -667,9 +672,9 @@ class _KocioPlatformAdminHomeState extends State<KocioPlatformAdminHome> {
                 children: [
                   Text('KOCIO PLATFORM', style: TextStyle(color: Color(0xFFB9CBE5), fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
                   SizedBox(height: 4),
-                  Text('Sistem Sahibi', style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
+                  Text('Platform Yöneticisi', style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
                   SizedBox(height: 3),
-                  Text('Tam platform yetkisi', style: TextStyle(color: Color(0xFFD8E3F2))),
+                  Text('Yetkili platform erişimi', style: TextStyle(color: Color(0xFFD8E3F2))),
                 ],
               )),
               const Icon(Icons.verified_user, color: Color(0xFF7DD3A7), size: 25),
@@ -1219,7 +1224,12 @@ class _KocioLoginScreenState extends State<KocioLoginScreen> {
         final roles = (rows as List).map((row) => row['role']?.toString() ?? '').toSet();
         final profile = await Supabase.instance.client.from('profiles')
             .select('id').eq('id', user.id).maybeSingle();
-        if (roles.isEmpty && profile == null) {
+        final platformAdmin = await Supabase.instance.client.from('platform_admins')
+            .select('admin_role,status').eq('user_id', user.id).maybeSingle();
+        final hasPlatformAccess = hasActivePlatformAdminAccess(
+          platformAdmin == null ? null : Map<String, dynamic>.from(platformAdmin),
+        );
+        if (roles.isEmpty && profile == null && !hasPlatformAccess) {
           await auth.signOut();
           if (mounted) setState(() => error = 'Bu hesap için aktif kurum üyeliği veya öğrenci profili bulunamadı. Kurum davetiyle hesabını etkinleştir.');
         } else {
