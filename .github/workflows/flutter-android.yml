@@ -107,8 +107,8 @@ jobs:
                       source = gradle.read_text()
                   except (OSError, UnicodeDecodeError):
                       continue
-                  updated = re.sub(r'(compileSdkVersion\\s+|compileSdk\\s*=\\s*)flutter\\.compileSdkVersion', r'\\g<1>36', source)
-                  updated = re.sub(r'(compileSdkVersion\\s+|compileSdk\\s*=\\s*)34\\b', r'\\g<1>36', updated)
+                  updated = re.sub(r'(compileSdkVersion\s+|compileSdk\s*=\s*)flutter\\.compileSdkVersion', r'\g<1>36', source)
+                  updated = re.sub(r'(compileSdkVersion\s+|compileSdk\s*=\s*)34\\b', r'\g<1>36', updated)
                   if updated != source:
                       gradle.write_text(updated)
                       changed.append(str(gradle))
