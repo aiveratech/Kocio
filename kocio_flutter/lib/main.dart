@@ -1406,6 +1406,34 @@ class _AccountAccessDialogState extends State<AccountAccessDialog> {
     );
   }
 }
+String _formatExamReport(Map<String, dynamic> exam) {
+  final lines = <String>[
+    '${exam['name'] ?? 'Deneme'} · ${exam['correct'] ?? 0}D ${exam['wrong'] ?? 0}Y · ${exam['taken_at'] ?? ''}'.trim(),
+  ];
+  final subjectRows = (exam['subject_results'] as List?) ?? const [];
+  for (final rawSubject in subjectRows) {
+    if (rawSubject is! Map) continue;
+    final subject = Map<String, dynamic>.from(rawSubject);
+    final name = (subject['subject'] ?? 'Ders').toString();
+    final correct = (subject['correct'] as num?)?.toInt() ?? 0;
+    final wrong = (subject['wrong'] as num?)?.toInt() ?? 0;
+    final empty = (subject['empty'] as num?)?.toInt() ?? 0;
+    final net = correct - wrong / 4;
+    lines.add('  $name: $correct D · $wrong Y · $empty B · ${net.toStringAsFixed(2)} net');
+    final topicRows = (subject['topicResults'] as List?) ?? const [];
+    for (final rawTopic in topicRows) {
+      if (rawTopic is! Map) continue;
+      final topic = Map<String, dynamic>.from(rawTopic);
+      final topicCorrect = (topic['correct'] as num?)?.toInt() ?? 0;
+      final topicWrong = (topic['wrong'] as num?)?.toInt() ?? 0;
+      final topicEmpty = (topic['empty'] as num?)?.toInt() ?? 0;
+      final topicNet = topicCorrect - topicWrong / 4;
+      lines.add('    • ${topic['topic'] ?? 'Konu'}: $topicCorrect D · $topicWrong Y · $topicEmpty B · ${topicNet.toStringAsFixed(2)} net');
+    }
+  }
+  return lines.join('\\n');
+}
+
 class StudentHome extends StatefulWidget {
   const StudentHome({
     super.key,
@@ -2051,7 +2079,7 @@ class _StudentHomeState extends State<StudentHome> {
                 ListTile(title: const Text('Sınav hedefi'), subtitle: Text((report['exam_goal'] ?? 'Belirtilmedi').toString())),
                 if ((report['target_note'] as String?)?.isNotEmpty == true)
                   ListTile(title: const Text('Öğrenci hedefi'), subtitle: Text(report['target_note'] as String)),
-                ListTile(title: const Text('Deneme sonuçları'), subtitle: Text(exams.isEmpty ? 'Henüz deneme kaydı yok.' : exams.take(10).map((e) => '${e['name'] ?? 'Deneme'} · ${e['correct'] ?? 0}D ${e['wrong'] ?? 0}Y · ${e['taken_at'] ?? ''}'.trim()).join('\n'))),
+                ListTile(title: const Text('Deneme ve konu analizleri'), subtitle: Text(exams.isEmpty ? 'Henüz deneme kaydı yok.' : exams.take(10).map(_formatExamReport).join('\\n\\n'))),
                 ListTile(title: const Text('Konu ilerlemesi'), subtitle: Text(topics.isEmpty ? 'Henüz konu kaydı yok.' : topics.take(20).map((e) => '${e['subject']}: ${e['topic']} · %${e['percent'] ?? 0}').join('\n'))),
                 ListTile(title: const Text('Çalışma görevleri'), subtitle: Text(tasks.isEmpty ? 'Görev kaydı yok.' : tasks.take(20).map((e) => '${e['title']} · ${e['subject']} · ${e['minutes']} dk · ${e['status'] ?? ''}').join('\n'))),
                 ListTile(title: const Text('Haftalık program'), subtitle: Text(weeks.isEmpty ? 'Program kaydı yok.' : weeks.take(20).map((e) => '${e['day']} · ${e['subject']} · ${e['task']} · ${e['done'] == true ? 'Tamamlandı' : 'Bekliyor'}').join('\n'))),
@@ -2590,7 +2618,7 @@ class _StudentHomeState extends State<StudentHome> {
                     children: [
                       if ((report['target_note'] as String?)?.isNotEmpty == true)
                         ListTile(title: const Text('Öğrenci hedefi'), subtitle: Text(report['target_note'] as String)),
-                      ListTile(title: const Text('Deneme sonuçları'), subtitle: Text(exams.isEmpty ? 'Henüz deneme kaydı yok.' : exams.take(5).map((e) => '${e['name'] ?? 'Deneme'} · ${e['correct'] ?? 0}D ${e['wrong'] ?? 0}Y · ${e['taken_at'] ?? ''}'.trim()).join('\n'))),
+                ListTile(title: const Text('Deneme ve konu analizleri'), subtitle: Text(exams.isEmpty ? 'Henüz deneme kaydı yok.' : exams.take(5).map(_formatExamReport).join('\\n\\n'))),
                       ListTile(title: const Text('Konu ilerlemesi'), subtitle: Text(topics.isEmpty ? 'Henüz konu kaydı yok.' : topics.take(12).map((e) => '${e['subject']}: ${e['topic']} · %${e['percent'] ?? 0}').join('\n'))),
                       ListTile(title: const Text('Çalışma görevleri'), subtitle: Text(tasks.isEmpty ? 'Görev kaydı yok.' : tasks.take(10).map((e) => '${e['title']} · ${e['subject']} · ${e['minutes']} dk').join('\n'))),
                       ListTile(title: const Text('Haftalık program'), subtitle: Text(weeks.isEmpty ? 'Program kaydı yok.' : weeks.take(10).map((e) => '${e['day']} · ${e['subject']} · ${e['task']} · ${e['done'] == true ? 'Tamamlandı' : 'Bekliyor'}').join('\n'))),
