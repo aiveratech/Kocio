@@ -5026,6 +5026,26 @@ class _StudentHomeState extends State<StudentHome> {
       .map((entry) => SubjectTrend(entry.key, entry.value.first, entry.value[1], entry.value.length))
       .toList()
       ..sort((a, b) => a.change.compareTo(b.change));
+    final topicTotals = <String, List<int>>{};
+    for (final exam in exams) {
+      for (final subject in exam.subjectResults) {
+        for (final topic in subject.topicResults) {
+          final key = '${subject.subject}|${topic.topic}';
+          final totals = topicTotals.putIfAbsent(key, () => [0, 0, 0]);
+          totals[0] += topic.correct;
+          totals[1] += topic.wrong;
+          totals[2] += topic.empty;
+        }
+      }
+    }
+    final topicPerformance = topicTotals.entries.toList()
+      ..sort((a, b) {
+        final aAnswered = a.value[0] + a.value[1];
+        final bAnswered = b.value[0] + b.value[1];
+        final aRate = aAnswered == 0 ? 0.0 : a.value[0] / aAnswered;
+        final bRate = bAnswered == 0 ? 0.0 : b.value[0] / bAnswered;
+        return aRate.compareTo(bRate);
+      });
     return ListView(padding: const EdgeInsets.all(16), children: [
     _sectionTitle('Deneme analizi'),
     const Text('Doğru, yanlış ve boş sayılarını gir. Net hesabı 4 yanlış = 1 doğru götürür kuralıyla yapılır.', style: TextStyle(color: Colors.blueGrey)),
@@ -5077,6 +5097,30 @@ class _StudentHomeState extends State<StudentHome> {
               title: Text(trend.subject, style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
               subtitle: Text('Son: ${trend.latest.toStringAsFixed(2)} · Önceki: ${trend.previous.toStringAsFixed(2)} · ${trend.examCount} deneme'),
               trailing: Text('$sign${trend.change.toStringAsFixed(2)}', style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 16)),
+            );
+          }).toList(),
+        ),
+      ),
+      const SizedBox(height: 12),
+    ],
+    if (topicPerformance.isNotEmpty) ...[
+      _sectionTitle('Konu bazlı gelişim ve eksik analizi'),
+      const Text('Deneme sonuçlarına girilen konu verileri birleştirilir. En düşük doğru oranına sahip konular önce gösterilir.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+      const SizedBox(height: 8),
+      Card(
+        child: Column(
+          children: topicPerformance.take(12).map((entry) {
+            final parts = entry.key.split('|');
+            final correct = entry.value[0];
+            final wrong = entry.value[1];
+            final empty = entry.value[2];
+            final answered = correct + wrong;
+            final rate = answered == 0 ? 0.0 : correct / answered;
+            final net = correct - wrong / 4;
+            return ListTile(
+              title: Text(parts.length > 1 ? parts[1] : entry.key, style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
+              subtitle: Text('${parts.first} · D $correct · Y $wrong · B $empty · Net ${net.toStringAsFixed(2)}'),
+              trailing: Text('%${(rate * 100).toStringAsFixed(0)}', style: TextStyle(color: rate < 0.5 ? Colors.red.shade700 : blue, fontWeight: FontWeight.w900, fontSize: 17)),
             );
           }).toList(),
         ),
