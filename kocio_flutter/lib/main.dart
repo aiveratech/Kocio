@@ -1425,8 +1425,20 @@ class _AccountAccessDialogState extends State<AccountAccessDialog> {
     final configured = supabaseConfigured;
     final session = configured ? Supabase.instance.client.auth.currentSession : null;
     return AlertDialog(
-      title: const Text('KOCIO hesabı'),
-      content: SingleChildScrollView(child: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      titlePadding: const EdgeInsets.fromLTRB(22, 20, 22, 8),
+      contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+      title: const Row(children: [
+        CircleAvatar(backgroundColor: Color(0xFFEAF2FF), child: Icon(Icons.shield_outlined, color: navy)),
+        SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Hesap ve güvenlik', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: navy)),
+          SizedBox(height: 2),
+          Text('Oturum ve erişim bilgilerini yönet', style: TextStyle(fontSize: 11, color: Colors.blueGrey, fontWeight: FontWeight.normal)),
+        ])),
+      ]),
+      content: SizedBox(height: MediaQuery.of(context).size.height * .42, child: SingleChildScrollView(child: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (!configured) ...[
           const Icon(Icons.cloud_off_outlined, color: blue, size: 38),
           const SizedBox(height: 10),
@@ -1455,7 +1467,7 @@ class _AccountAccessDialogState extends State<AccountAccessDialog> {
           const SizedBox(height: 8),
           FilledButton(onPressed: busy ? null : submit, child: busy ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Text(registering ? 'Hesap oluştur' : 'Giriş yap')),
         ],
-      ]))),
+      ])))),
       actions: [TextButton(onPressed: busy ? null : () => Navigator.of(context).pop(), child: const Text('Kapat'))],
     );
   }
