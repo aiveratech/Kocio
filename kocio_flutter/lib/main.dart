@@ -4915,6 +4915,18 @@ class _StudentHomeState extends State<StudentHome> {
         final bRate = bTotal == 0 ? 0.0 : b.value[0] / bTotal;
         return aRate.compareTo(bRate);
       });
+    final subjectHistory = <String, List<double>>{};
+    for (final exam in exams) {
+      for (final result in exam.subjectResults) {
+        final history = subjectHistory.putIfAbsent(result.subject, () => <double>[]);
+        history.add(result.net);
+      }
+    }
+    final subjectTrends = subjectHistory.entries
+      .where((entry) => entry.value.length >= 2)
+      .map((entry) => SubjectTrend(entry.key, entry.value.first, entry.value[1], entry.value.length))
+      .toList()
+      ..sort((a, b) => a.change.compareTo(b.change));
     return ListView(padding: const EdgeInsets.all(16), children: [
     _sectionTitle('Deneme analizi'),
     const Text('Doğru, yanlış ve boş sayılarını gir. Net hesabı 4 yanlış = 1 doğru götürür kuralıyla yapılır.', style: TextStyle(color: Colors.blueGrey)),
@@ -4943,6 +4955,29 @@ class _StudentHomeState extends State<StudentHome> {
                   const Text('Doğru oranı', style: TextStyle(color: Colors.blueGrey, fontSize: 10)),
                 ],
               ),
+            );
+          }).toList(),
+        ),
+      ),
+      const SizedBox(height: 12),
+    ],
+    if (subjectTrends.isNotEmpty) ...[
+      _sectionTitle('Ders bazlı gelişim takibi'),
+      const Text('Son iki denemede ders netlerinin karşılaştırması. Pozitif fark gelişimi, negatif fark gerilemeyi gösterir.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+      const SizedBox(height: 8),
+      Card(
+        child: Column(
+          children: subjectTrends.map((trend) {
+            final improved = trend.change > 0.005;
+            final declined = trend.change < -0.005;
+            final color = improved ? Colors.green.shade700 : declined ? Colors.red.shade700 : Colors.blueGrey;
+            final icon = improved ? Icons.trending_up : declined ? Icons.trending_down : Icons.trending_flat;
+            final sign = trend.change > 0 ? '+' : '';
+            return ListTile(
+              leading: Icon(icon, color: color),
+              title: Text(trend.subject, style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
+              subtitle: Text('Son: ${trend.latest.toStringAsFixed(2)} · Önceki: ${trend.previous.toStringAsFixed(2)} · ${trend.examCount} deneme'),
+              trailing: Text('$sign${trend.change.toStringAsFixed(2)}', style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 16)),
             );
           }).toList(),
         ),
