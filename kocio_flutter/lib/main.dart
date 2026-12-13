@@ -1758,6 +1758,11 @@ class _StudentHomeState extends State<StudentHome> {
     super.initState();
     tab = (widget.initialRole == 'coach' || widget.initialRole == 'institution_admin') ? 7 : 0;
     _load();
+    if (widget.initialRole == 'institution_admin') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadInstitutionAdminData();
+      });
+    }
   }
 
   void _resetAccountData() {
@@ -2140,6 +2145,36 @@ class _StudentHomeState extends State<StudentHome> {
       const PopupMenuItem(value: 'profile', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.edit_outlined), title: Text('Profil ve hedefler'))),
       const PopupMenuItem(value: 'account', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.manage_accounts_outlined), title: Text('Hesap ve güvenlik'))),
     ];
+    if (widget.initialRole == 'institution_admin') {
+      return Scaffold(
+        backgroundColor: const Color(0xFFF4F7FB),
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          foregroundColor: navy,
+          elevation: 0,
+          title: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('KOCIO', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1, color: navy)),
+            Text('Kurum yönetim merkezi', style: TextStyle(fontSize: 11, color: Colors.blueGrey)),
+          ]),
+          actions: [
+            IconButton(tooltip: 'Kurum verilerini yenile', onPressed: institutionLoading ? null : _loadInstitutionAdminData, icon: const Icon(Icons.refresh)),
+            PopupMenuButton<String>(
+              tooltip: 'Hesap ve güvenlik',
+              icon: const Icon(Icons.account_circle_outlined),
+              onSelected: (value) {
+                if (value == 'profile') _editProfile();
+                if (value == 'account') showDialog<void>(context: context, builder: (_) => AccountAccessDialog(onAuthenticated: _syncProfileToCloud, onSignedOut: _handleSignedOut));
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'profile', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.edit_outlined), title: Text('Profil'))),
+                PopupMenuItem(value: 'account', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.security_outlined), title: Text('Hesap ve güvenlik'))),
+              ],
+            ),
+          ],
+        ),
+        body: SafeArea(child: loaded ? _coachPreview() : const Center(child: CircularProgressIndicator())),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         title: Row(children: [
