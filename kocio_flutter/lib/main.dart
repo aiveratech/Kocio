@@ -2182,8 +2182,8 @@ class _StudentHomeState extends State<StudentHome> {
               ListTile(
                 minVerticalPadding: 14,
                 leading: const CircleAvatar(backgroundColor: Color(0xFFE8F0FF), child: Icon(Icons.supervisor_account_outlined, color: blue)),
-                title: const Text('Koç paneli'),
-                subtitle: const Text('Atanmış öğrencileri ve kurum çalışmalarını yönet'),
+                title: Text(widget.initialRole == 'institution_admin' ? 'Kurum yönetimi' : 'Koç paneli'),
+                subtitle: Text(widget.initialRole == 'institution_admin' ? 'Kurum, sınıf, şube ve üyelik işlemlerini yönet' : 'Atanmış öğrencileri ve koçluk çalışmalarını yönet'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.pop(sheetContext, 7),
               ),
@@ -3844,14 +3844,15 @@ class _StudentHomeState extends State<StudentHome> {
   Widget _coachPreview() => ListView(
     padding: const EdgeInsets.all(16),
     children: [
-      Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(gradient: const LinearGradient(colors: [navy, blue]), borderRadius: BorderRadius.circular(24)), child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(Icons.supervisor_account, color: Colors.white, size: 32),
-        SizedBox(height: 12),
-        Text('KOCIO KOÇ PANELİ', style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
-        SizedBox(height: 5),
-        Text('Öğrenci takibi ve akademik yönlendirme çalışma alanı', style: TextStyle(color: Colors.white70)),
-      ])),
-      const SizedBox(height: 12),
+      if (widget.initialRole == 'coach') ...[
+        Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(gradient: const LinearGradient(colors: [navy, blue]), borderRadius: BorderRadius.circular(24)), child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.supervisor_account, color: Colors.white, size: 32),
+          SizedBox(height: 12),
+          Text('KOCIO KOÇ PANELİ', style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
+          SizedBox(height: 5),
+          Text('Öğrenci takibi ve akademik yönlendirme çalışma alanı', style: TextStyle(color: Colors.white70)),
+        ])),
+        const SizedBox(height: 12),
       Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('Canlı koç bağlantısı', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
         const SizedBox(height: 6),
@@ -3880,6 +3881,8 @@ class _StudentHomeState extends State<StudentHome> {
           )),
         ],
       ]))),
+      ],
+      if (widget.initialRole == 'institution_admin') ...[
       const SizedBox(height: 14),
       Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -3994,6 +3997,8 @@ class _StudentHomeState extends State<StudentHome> {
           ],
         ],
       ))),
+      ],
+      if (widget.initialRole == 'coach') ...[
       _sectionTitle('Öğrenci kartı taslağı'),
       Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(student, style: const TextStyle(fontWeight: FontWeight.w900, color: navy, fontSize: 18)),
@@ -4037,6 +4042,7 @@ class _StudentHomeState extends State<StudentHome> {
       ])),
       Card(child: ListTile(leading: const Icon(Icons.assignment_outlined, color: blue), title: const Text('Görev yönetimi'), subtitle: Text(coachAssignments.length.toString() + ' yerel görev kaydı · Ortak koç ataması henüz etkin değil'))),
       Card(child: ListTile(leading: const Icon(Icons.analytics_outlined, color: blue), title: const Text('Koçun göreceği gelişim özeti'), subtitle: Text('Bekleyen günlük görev: ' + pendingTasks.toString() + ' · Haftalık program: ' + weekPlan.length.toString() + ' kayıt'))),
+      ],
     ],
   );
 
