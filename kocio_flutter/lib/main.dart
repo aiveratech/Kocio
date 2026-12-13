@@ -1731,7 +1731,6 @@ class _StudentHomeState extends State<StudentHome> {
   List<Map<String, dynamic>> institutionClasses = [];
   bool _studentExcelLoading = false;
   List<Map<String, dynamic>> _studentExcelRows = [];
-  List<Map<String, dynamic>> _studentExcelResults = [];
 
   @override
   void initState() {
@@ -2456,7 +2455,7 @@ class _StudentHomeState extends State<StudentHome> {
       if (rows.isEmpty) throw Exception('Öğrenci kaydı bulunamadı.');
       if (rows.length > 100) throw Exception('Tek seferde en fazla 100 öğrenci aktarılabilir.');
       if (!mounted) return;
-      setState(() { _studentExcelRows = rows; _studentExcelResults = []; });
+      setState(() { _studentExcelRows = rows; });
       final valid = rows.where((r) => r['error'] == null).length;
       final proceed = await showDialog<bool>(
         context: context,
@@ -2505,7 +2504,6 @@ class _StudentHomeState extends State<StudentHome> {
         params: {'p_institution_id': adminInstitutionId, 'p_invites': rows});
       final results = List<Map<String, dynamic>>.from(response['results'] as List);
       if (!mounted) return;
-      setState(() => _studentExcelResults = results);
       final codes = results.where((r) => r['status'] == 'created').map((r) =>
         r['display_name'].toString() + ' (' + r['email'].toString() + '): ' + r['invite_code'].toString()).join('\n');
       await showDialog<void>(
@@ -4047,6 +4045,14 @@ class _StudentHomeState extends State<StudentHome> {
               onPressed: _createInstitutionInvite,
               icon: const Icon(Icons.key_outlined),
               label: const Text('Üye davet kodu oluştur'),
+            )),
+            const SizedBox(height: 8),
+            SizedBox(width: double.infinity, child: FilledButton.icon(
+              onPressed: _studentExcelLoading ? null : _pickAndPreviewStudentExcel,
+              icon: _studentExcelLoading
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.file_upload_outlined),
+              label: Text(_studentExcelLoading ? 'Excel aktarılıyor...' : 'Excel’den toplu öğrenci aktar'),
             )),
             const SizedBox(height: 16),
             Row(children: [
