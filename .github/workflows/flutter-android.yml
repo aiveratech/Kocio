@@ -33,6 +33,12 @@ jobs:
           nl = chr(10)
           gradle = Path('android/app/build.gradle.kts')
           s = gradle.read_text()
+          if 'compileSdk = flutter.compileSdkVersion' in s:
+              s = s.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36', 1)
+          elif 'compileSdk = 34' in s:
+              s = s.replace('compileSdk = 34', 'compileSdk = 36', 1)
+          if not re.search(r'compileSdk\\s*=\\s*36', s):
+              raise SystemExit('Android compileSdk 36 was not configured')
           import re
           compile_options = nl.join([
               '    compileOptions {',
