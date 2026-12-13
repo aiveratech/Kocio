@@ -38,7 +38,7 @@ jobs:
               s = s.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36', 1)
           elif 'compileSdk = 34' in s:
               s = s.replace('compileSdk = 34', 'compileSdk = 36', 1)
-          if not re.search(r'compileSdk\\s*=\\s*36', s):
+          if not re.search(r'compileSdk\s*=\s*36', s):
               raise SystemExit('Android compileSdk 36 was not configured')
           import re
           compile_options = nl.join([
@@ -49,16 +49,11 @@ jobs:
               '    }',
               ''
           ])
-          pattern = r'    compileOptions\\s*\\{.*?^    \\}'
+          pattern = r'    compileOptions\s*\{.*?^    \}'
           if re.search(pattern, s, flags=re.MULTILINE | re.DOTALL):
               s = re.sub(pattern, compile_options, s, count=1, flags=re.MULTILINE | re.DOTALL)
           else:
               s = s.replace('    defaultConfig {', compile_options + nl + '    defaultConfig {', 1)
-          if 'isCoreLibraryDesugaringEnabled' not in s:
-              if compile in s:
-                  s = s.replace(compile, desugar_compile, 1)
-              else:
-                  s = s.replace('    defaultConfig {', desugar_compile + nl + '    defaultConfig {', 1)
           if 'desugar_jdk_libs' not in s:
               dependency = 'dependencies {' + nl + '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' + nl + '}'
               if 'dependencies {' in s:
