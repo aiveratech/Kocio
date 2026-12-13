@@ -2429,9 +2429,14 @@ class _StudentHomeState extends State<StudentHome> {
           .map((row) => row['institution_id'] as String).toSet().toList();
       if (institutionIds.isEmpty) {
         if (mounted) setState(() {
+          adminInstitutionId = null;
+          adminInstitutionName = '';
           institutionCoaches = [];
           institutionStudents = [];
+          institutionParents = [];
           institutionAssignments = [];
+          institutionInvites = [];
+          institutionClasses = [];
           institutionError = 'Bu hesapta aktif kurum yöneticisi yetkisi bulunamadı.';
         });
         return;
