@@ -4156,7 +4156,7 @@ class _StudentHomeState extends State<StudentHome> {
               const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Henüz oluşturulmuş davet yok.', style: TextStyle(color: Colors.blueGrey)))
             else
               ...institutionInvites.take(8).map((invite) {
-                final roleLabels = {'student': 'Öğrenci', 'coach': 'Koç', 'parent': 'Veli'};
+                final roleLabels = {'student': 'Öğrenci', 'coach': 'Koç', 'parent': 'Veli', 'institution_admin': 'Kurum yöneticisi'};
                 final statusLabels = {'active': 'Aktif', 'redeemed': 'Kullanıldı', 'expired': 'Süresi doldu', 'revoked': 'İptal edildi'};
                 final status = invite['status']?.toString() ?? 'active';
                 final createdAt = DateTime.tryParse(invite['created_at']?.toString() ?? '')?.toLocal();
