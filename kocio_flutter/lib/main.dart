@@ -2162,18 +2162,23 @@ class _StudentHomeState extends State<StudentHome> {
               switch (value) {
                 case 'guardian':
                   _manageGuardianLink();
+                  break;
                 case 'coach':
                   if (widget.initialRole == 'student') {
                     _showIndependentCoachConnections();
                   } else {
                     _manageIndependentCoachLink();
                   }
+                  break;
                 case 'parent_reports':
                   _openParentReports();
+                  break;
                 case 'profile':
                   _editProfile();
+                  break;
                 case 'account':
                   showDialog<void>(context: context, builder: (_) => AccountAccessDialog(onAuthenticated: _syncProfileToCloud, onSignedOut: _handleSignedOut));
+                  break;
               }
             },
             itemBuilder: (_) => accountMenuItems,
