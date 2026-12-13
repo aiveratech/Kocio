@@ -2682,7 +2682,10 @@ class _StudentHomeState extends State<StudentHome> {
       final reports = List<Map<String, dynamic>>.from((response as List).map((row) => Map<String, dynamic>.from(row as Map)));
       if (!mounted) return;
       if (reports.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Hesabına henüz öğrenci eşleştirilmemiş. Kurum yöneticisinden eşleştirme iste.')));
+        final emptyMessage = isIndependentParent
+            ? 'Henüz onaylı öğrenci bağlantın yok. Öğrenciden veli davet kodu iste.'
+            : 'Kurumunda henüz sana eşleştirilmiş öğrenci yok. Kurum yöneticisinden eşleştirme iste.';
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(emptyMessage)));
         return;
       }
       await showDialog<void>(
@@ -4815,10 +4818,10 @@ class _StudentHomeState extends State<StudentHome> {
               const SizedBox(height: 12),
               const Text('VERİ YEDEĞİ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: navy, letterSpacing: 0.6)),
               const SizedBox(height: 6),
-              Row(children: [
-                Expanded(child: OutlinedButton.icon(onPressed: _copyLocalBackup, icon: const Icon(Icons.backup_outlined), label: const Text('Yedeği kopyala'))),
-                const SizedBox(width: 8),
-                Expanded(child: OutlinedButton.icon(onPressed: _restoreLocalBackup, icon: const Icon(Icons.restore), label: const Text('Yedeği yükle'))),
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                OutlinedButton.icon(onPressed: _copyLocalBackup, icon: const Icon(Icons.backup_outlined), label: const Text('Yedeği kopyala')),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(onPressed: _restoreLocalBackup, icon: const Icon(Icons.restore), label: const Text('Yedeği yükle')),
               ]),
               const Text('Yedek panoya JSON olarak kopyalanır. Başka cihazda aynı yedek metnini panoya kopyalayıp geri yükleyebilirsin.', style: TextStyle(fontSize: 11, color: Colors.blueGrey)),
               const SizedBox(height: 12),
