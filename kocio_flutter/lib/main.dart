@@ -4796,18 +4796,27 @@ class _StudentHomeState extends State<StudentHome> {
           grouped.putIfAbsent((item['category'] ?? 'Diğer').toString(), () => []).add(item);
         }
         return AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
+          titlePadding: const EdgeInsets.fromLTRB(22, 20, 22, 8),
+          contentPadding: const EdgeInsets.fromLTRB(18, 8, 18, 8),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
           title: const Row(children: [
-            Icon(Icons.school_outlined, color: blue),
-            SizedBox(width: 9),
-            Text('Öğrenci profili'),
+            CircleAvatar(backgroundColor: Color(0xFFEAF2FF), child: Icon(Icons.person_outline_rounded, color: navy)),
+            SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Profil ve kişisel bilgiler', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: navy)),
+              SizedBox(height: 2),
+              Text('Hesap bilgilerini ve çalışma hedeflerini yönet', style: TextStyle(fontSize: 11, color: Colors.blueGrey, fontWeight: FontWeight.normal)),
+            ])),
           ]),
           content: SizedBox(
             width: 520,
+            height: MediaQuery.of(context).size.height * .68,
             child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Card(
                 child: ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  title: const Text('Yerel öğrenci kodu', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
+                  title: const Text('Cihazdaki yerel kayıt kodu', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
                   subtitle: SelectableText(studentId, style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
                   trailing: IconButton(
                     tooltip: 'Kodu kopyala',
@@ -4820,7 +4829,7 @@ class _StudentHomeState extends State<StudentHome> {
                 ),
               ),
               const SizedBox(height: 8),
-              const Text('Bu kod yalnızca cihazındaki yerel kaydı tanımlar.', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
+              const Text('Bilgi: Bu kod KOCIO giriş hesabın veya kurum davet kodun değildir. Yalnızca bu cihazdaki yerel öğrenci kaydını tanımlar.', style: TextStyle(fontSize: 12, height: 1.35, color: Colors.blueGrey)),
               const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: _redeemInstitutionInvite,
@@ -4828,7 +4837,7 @@ class _StudentHomeState extends State<StudentHome> {
                 label: const Text('Kurum davet koduyla katıl'),
               ),
               const SizedBox(height: 12),
-              const Text('VERİ YEDEĞİ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: navy, letterSpacing: 0.6)),
+              const Text('VERİ VE YEDEKLEME', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: navy, letterSpacing: 0.6)),
               const SizedBox(height: 6),
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 OutlinedButton.icon(onPressed: _copyLocalBackup, icon: const Icon(Icons.backup_outlined), label: const Text('Yedeği kopyala')),
@@ -4900,7 +4909,7 @@ class _StudentHomeState extends State<StudentHome> {
               const SizedBox(height: 14),
               TextField(controller: target, decoration: const InputDecoration(labelText: 'Hedefin / hedef puanın')),
               const SizedBox(height: 14),
-              const Text('BULUT İŞLEMLERİ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: navy, letterSpacing: .6)),
+              const Text('VERİ EŞİTLEME', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: navy, letterSpacing: .6)),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
