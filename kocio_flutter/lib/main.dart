@@ -1792,12 +1792,18 @@ class _StudentHomeState extends State<StudentHome> {
     focusSeconds = 25 * 60;
     cloudCoachStudents = [];
     coachStudentsError = null;
+    institutionLoading = false;
+    institutionError = null;
     adminInstitutionId = null;
     adminInstitutionName = '';
     institutionCoaches = [];
     institutionStudents = [];
     institutionParents = [];
     institutionAssignments = [];
+    institutionInvites = [];
+    institutionClasses = [];
+    _studentExcelLoading = false;
+    _studentExcelRows = [];
     loaded = false;
   }
 
