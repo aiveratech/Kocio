@@ -5123,23 +5123,35 @@ class _StudentHomeState extends State<StudentHome> {
         ]),
       ),
       if (e.subjectResults.isNotEmpty)
-        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 14), child: Column(children: e.subjectResults.map((r) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(children: [
-            Expanded(child: Text(r.subject, style: const TextStyle(fontWeight: FontWeight.w700, color: navy))),
-            Text('D ${r.correct} · Y ${r.wrong} · B ${r.empty}', style: const TextStyle(color: Colors.blueGrey, fontSize: 12)),
-            const SizedBox(width: 10),
-            Text(r.net.toStringAsFixed(2), style: const TextStyle(color: blue, fontWeight: FontWeight.w900)),
-          ]),
-          if (r.topicResults.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(left: 12, top: 5),
-              child: Column(children: r.topicResults.map((topic) => Row(children: [
-                Expanded(child: Text('• ${topic.topic}', style: const TextStyle(color: Colors.blueGrey, fontSize: 12))),
-                Text('D ${topic.correct} · Y ${topic.wrong} · B ${topic.empty} · ${topic.net.toStringAsFixed(2)} net', style: const TextStyle(color: Colors.blueGrey, fontSize: 11)),
-              ])).toList()),
-            ),
-        )).toList())),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          child: Column(
+            children: e.subjectResults.map((r) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    Expanded(child: Text(r.subject, style: const TextStyle(fontWeight: FontWeight.w700, color: navy))),
+                    Text('D ${r.correct} · Y ${r.wrong} · B ${r.empty}', style: const TextStyle(color: Colors.blueGrey, fontSize: 12)),
+                    const SizedBox(width: 10),
+                    Text(r.net.toStringAsFixed(2), style: const TextStyle(color: blue, fontWeight: FontWeight.w900)),
+                  ]),
+                  if (r.topicResults.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 12, top: 5),
+                      child: Column(
+                        children: r.topicResults.map((topic) => Row(children: [
+                          Expanded(child: Text('• ${topic.topic}', style: const TextStyle(color: Colors.blueGrey, fontSize: 12))),
+                          Text('D ${topic.correct} · Y ${topic.wrong} · B ${topic.empty} · ${topic.net.toStringAsFixed(2)} net', style: const TextStyle(color: Colors.blueGrey, fontSize: 11)),
+                        ])).toList(),
+                      ),
+                    ),
+                ],
+              ),
+            )).toList(),
+          ),
+        ),
     ])))),
   ]);
   }
