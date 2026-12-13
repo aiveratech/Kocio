@@ -859,6 +859,84 @@ class _KocioPlatformInstitutionsScreenState extends State<KocioPlatformInstituti
     }
   }
 
+  Future<void> _editInstitution(Map<String, dynamic> item) async {
+    final controllers = <String, TextEditingController>{
+      'name': TextEditingController(text: item['name']?.toString() ?? ''),
+      'contact_person': TextEditingController(text: item['contact_person']?.toString() ?? ''),
+      'contact_email': TextEditingController(text: item['contact_email']?.toString() ?? ''),
+      'contact_phone': TextEditingController(text: item['contact_phone']?.toString() ?? ''),
+      'city': TextEditingController(text: item['city']?.toString() ?? ''),
+      'district': TextEditingController(text: item['district']?.toString() ?? ''),
+      'address': TextEditingController(text: item['address']?.toString() ?? ''),
+      'website': TextEditingController(text: item['website']?.toString() ?? ''),
+    };
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Kurum bilgilerini düzenle'),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: controllers['name'], maxLength: 160, decoration: const InputDecoration(labelText: 'Kurum adı')),
+                TextField(controller: controllers['contact_person'], maxLength: 160, decoration: const InputDecoration(labelText: 'Yetkili kişi')),
+                TextField(controller: controllers['contact_email'], maxLength: 254, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'E-posta')),
+                TextField(controller: controllers['contact_phone'], maxLength: 40, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefon')),
+                Row(children: [
+                  Expanded(child: TextField(controller: controllers['city'], maxLength: 100, decoration: const InputDecoration(labelText: 'İl'))),
+                  const SizedBox(width: 10),
+                  Expanded(child: TextField(controller: controllers['district'], maxLength: 100, decoration: const InputDecoration(labelText: 'İlçe'))),
+                ]),
+                TextField(controller: controllers['address'], maxLength: 500, maxLines: 2, decoration: const InputDecoration(labelText: 'Açık adres')),
+                TextField(controller: controllers['website'], maxLength: 240, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Web sitesi', hintText: 'https://...')),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
+          FilledButton(
+            onPressed: () async {
+              final name = controllers['name']!.text.trim();
+              if (name.length < 2) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kurum adı en az 2 karakter olmalı.')));
+                return;
+              }
+              try {
+                await Supabase.instance.client.rpc('update_platform_admin_institution', params: {
+                  'p_institution_id': item['id'],
+                  'p_name': name,
+                  'p_contact_person': controllers['contact_person']!.text.trim(),
+                  'p_contact_email': controllers['contact_email']!.text.trim(),
+                  'p_contact_phone': controllers['contact_phone']!.text.trim(),
+                  'p_city': controllers['city']!.text.trim(),
+                  'p_district': controllers['district']!.text.trim(),
+                  'p_address': controllers['address']!.text.trim(),
+                  'p_website': controllers['website']!.text.trim(),
+                });
+                if (dialogContext.mounted) Navigator.pop(dialogContext, true);
+              } catch (error) {
+                if (dialogContext.mounted) {
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(content: Text('Kurum bilgileri kaydedilemedi: $error')));
+                }
+              }
+            },
+            child: const Text('Değişiklikleri kaydet'),
+          ),
+        ],
+      ),
+    );
+    for (final controller in controllers.values) {
+      controller.dispose();
+    }
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kurum bilgileri güncellendi.')));
+      _refresh();
+    }
+  }
+
   Future<void> _changeInstitutionStatus(Map<String, dynamic> item) async {
     final currentlyActive = item['status'] == 'active';
     final nextStatus = currentlyActive ? 'suspended' : 'active';
@@ -1019,7 +1097,16 @@ class _KocioPlatformInstitutionsScreenState extends State<KocioPlatformInstituti
                         const SizedBox(width: 10),
                         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(item['name']?.toString() ?? 'İsimsiz kurum', style: const TextStyle(color: navy, fontWeight: FontWeight.w900, fontSize: 16)),
-                          Text('Kayıt: ${_dateLabel(item['created_at'])}', style: const TextStyle(color: Colors.blueGrey, fontSize: 11)),
+                          Text(
+                            [
+                              if ((item['city'] ?? '').toString().isNotEmpty) (item['district'] ?? '').toString().isNotEmpty ? '${item['district']}, ${item['city']}' : item['city'].toString(),
+                              if ((item['contact_phone'] ?? '').toString().isNotEmpty) item['contact_phone'].toString(),
+                            ].join(' · ').isEmpty ? 'Kayıt: ${_dateLabel(item['created_at'])}' : [
+                              if ((item['city'] ?? '').toString().isNotEmpty) (item['district'] ?? '').toString().isNotEmpty ? '${item['district']}, ${item['city']}' : item['city'].toString(),
+                              if ((item['contact_phone'] ?? '').toString().isNotEmpty) item['contact_phone'].toString(),
+                            ].join(' · '),
+                            style: const TextStyle(color: Colors.blueGrey, fontSize: 11),
+                          ),
                         ])),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -1040,6 +1127,11 @@ class _KocioPlatformInstitutionsScreenState extends State<KocioPlatformInstituti
                       ]),
                       const SizedBox(height: 10),
                       Wrap(alignment: WrapAlignment.end, spacing: 6, children: [
+                        TextButton.icon(
+                          onPressed: () => _editInstitution(item),
+                          icon: const Icon(Icons.edit_outlined),
+                          label: const Text('Profili düzenle'),
+                        ),
                         TextButton.icon(
                           onPressed: isActive ? () => _createAdminInvite(item) : null,
                           icon: const Icon(Icons.person_add_alt_1),
