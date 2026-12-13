@@ -429,6 +429,29 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
           ? Supabase.instance.client.auth.currentUser
           : null;
       if (signedInUser != null) {
+        // Retry the authoritative institution membership lookup before using
+        // the independent-student fallback. A secondary lookup (guardian/coach)
+        // must never downgrade an institution administrator to a student.
+        List<Map<String, String>> recoveredWorkspaces = [];
+        try {
+          final retryRows = await Supabase.instance.client.from('memberships')
+              .select('role,institution_id')
+              .eq('user_id', signedInUser.id).eq('status', 'active');
+          const retryPriority = ['institution_admin', 'coach', 'parent', 'student'];
+          final retryMemberships = List<Map<String, dynamic>>.from(retryRows)
+              .where((row) => retryPriority.contains(row['role']?.toString()))
+              .toList()
+            ..sort((a, b) => retryPriority.indexOf(a['role'].toString())
+                .compareTo(retryPriority.indexOf(b['role'].toString())));
+          recoveredWorkspaces = retryMemberships.map((row) => <String, String>{
+            'role': row['role'].toString(),
+            'institutionId': row['institution_id']?.toString() ?? '',
+            'institutionName': 'Kurum',
+          }).toList();
+        } catch (_) {
+          // Continue to the restricted profile fallback only if membership
+          // discovery itself is unavailable.
+        }
         var hasProfile = false;
         try {
           final fallbackProfile = await Supabase.instance.client
@@ -438,17 +461,22 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
         } catch (_) {
           // Fall through to a restricted, authenticated account state below.
         }
+        if (recoveredWorkspaces.isEmpty && hasProfile) {
+          recoveredWorkspaces.add({
+            'role': 'student',
+            'institutionId': '',
+            'institutionName': 'Bireysel Öğrenci Hesabı',
+          });
+        }
         if (mounted) setState(() {
           hasPlatformAdminAccess = false;
-          availableWorkspaces = hasProfile
-              ? [{
-                  'role': 'student',
-                  'institutionId': '',
-                  'institutionName': 'Bireysel Öğrenci Hesabı',
-                }]
-              : [];
-          activeRole = hasProfile ? 'student' : 'unassigned';
-          selectedInstitutionId = '';
+          availableWorkspaces = recoveredWorkspaces;
+          activeRole = recoveredWorkspaces.length == 1
+              ? recoveredWorkspaces.first['role']
+              : recoveredWorkspaces.isEmpty ? 'unassigned' : null;
+          selectedInstitutionId = recoveredWorkspaces.length == 1
+              ? recoveredWorkspaces.first['institutionId']
+              : null;
           resolving = false;
         });
       } else if (mounted) {
