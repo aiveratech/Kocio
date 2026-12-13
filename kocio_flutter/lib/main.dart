@@ -2136,6 +2136,17 @@ class _StudentHomeState extends State<StudentHome> {
   @override
   Widget build(BuildContext context) {
     final pages = [_dashboard(), _plan(), _analysis(), _notes(), _topics(), _focus(), _weeklyPlanner(), _coachPreview(), _examProgram()];
+    final accountMenuItems = <PopupMenuEntry<String>>[
+      if (widget.initialRole == 'student' || widget.initialRole == 'parent')
+        PopupMenuItem(value: 'guardian', child: ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.family_restroom_outlined), title: Text(widget.initialRole == 'student' ? 'Veli bağlantılarım' : 'Öğrenci davet kodu gir'))),
+      if (widget.initialRole == 'student' || widget.initialRole == 'coach')
+        PopupMenuItem(value: 'coach', child: ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.workspace_premium_outlined), title: Text(widget.initialRole == 'coach' ? 'Öğrenci davet et' : 'Koç bağlantılarım'))),
+      if (widget.initialRole != 'parent')
+        const PopupMenuItem(value: 'parent_reports', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.family_restroom_outlined), title: Text('Veli paneli'))),
+      const PopupMenuDivider(),
+      const PopupMenuItem(value: 'profile', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.edit_outlined), title: Text('Profil ve hedefler'))),
+      const PopupMenuItem(value: 'account', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.manage_accounts_outlined), title: Text('Hesap ve güvenlik'))),
+    ];
     return Scaffold(
       appBar: AppBar(
         title: Row(children: [
@@ -2144,14 +2155,29 @@ class _StudentHomeState extends State<StudentHome> {
           const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('KOCIO', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1, color: navy)), Text('Öğrenci çalışma merkezi', style: TextStyle(fontSize: 11, color: Colors.blueGrey))]),
         ]),
         actions: [
-          if (widget.initialRole == 'student' || widget.initialRole == 'parent')
-            IconButton(tooltip: widget.initialRole == 'student' ? 'Veli bağlantılarım' : 'Öğrenci davet kodu gir', onPressed: _manageGuardianLink, icon: const Icon(Icons.family_restroom_outlined)),
-          if (widget.initialRole == 'student' || widget.initialRole == 'coach')
-            IconButton(tooltip: widget.initialRole == 'coach' ? 'Öğrenci davet et' : 'Koç davet kodu gir', onPressed: widget.initialRole == 'student' ? _showIndependentCoachConnections : _manageIndependentCoachLink, icon: const Icon(Icons.workspace_premium_outlined)),
-          if (widget.initialRole != 'parent')
-            IconButton(tooltip: 'Veli paneli', onPressed: _openParentReports, icon: const Icon(Icons.family_restroom_outlined)),
-          IconButton(tooltip: 'KOCIO hesabı', onPressed: () => showDialog<void>(context: context, builder: (_) => AccountAccessDialog(onAuthenticated: _syncProfileToCloud, onSignedOut: _handleSignedOut)), icon: const Icon(Icons.account_circle_outlined)),
-          IconButton(tooltip: 'Profil ve hedefler', onPressed: _editProfile, icon: const Icon(Icons.edit_outlined)),
+          PopupMenuButton<String>(
+            tooltip: 'Profil ve hesap menüsü',
+            icon: const Icon(Icons.account_circle_outlined, color: navy),
+            onSelected: (value) {
+              switch (value) {
+                case 'guardian':
+                  _manageGuardianLink();
+                case 'coach':
+                  if (widget.initialRole == 'student') {
+                    _showIndependentCoachConnections();
+                  } else {
+                    _manageIndependentCoachLink();
+                  }
+                case 'parent_reports':
+                  _openParentReports();
+                case 'profile':
+                  _editProfile();
+                case 'account':
+                  showDialog<void>(context: context, builder: (_) => AccountAccessDialog(onAuthenticated: _syncProfileToCloud, onSignedOut: _handleSignedOut));
+              }
+            },
+            itemBuilder: (_) => accountMenuItems,
+          ),
         ],
       ),
       body: SafeArea(child: loaded ? pages[tab] : const Center(child: CircularProgressIndicator())),
