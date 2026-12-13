@@ -6,7 +6,7 @@ This directory contains the database schema and security migrations used by the 
 
 **Do not stop after `0001_initial_schema.sql` and `0002_security_hardening.sql`.** The Flutter application uses later schema objects and RPC functions for institution invitations, guardian consent, independent coaching, platform administration, and institution management.
 
-The repository currently contains 35 migration files. The connected KOCIO Supabase project reports 37 applied migration-history entries. Two applied entries are not represented as standalone files in this repository:
+The repository currently contains 35 migration files. The connected KOCIO Supabase project reports 38 applied migration-history entries. Two applied entries are not represented as standalone files in this repository:
 
 - `20261212121250_add_exam_structure_source_metadata`
 - `20261212204832_fix_guardian_student_report_query`
@@ -39,10 +39,10 @@ The migration set includes:
 - Exam catalogs, configurable exam structures, topic tracking, coaching chat, and task comments.
 - Institution invitation codes and parent membership support.
 - Guardian/student links, consent-based parent access, and student report access.
-- Platform administrator foundation, overview RPCs, institution management, and institution-admin invitations.
+- Platform administrator foundation, overview RPCs, institution management, institution-admin invitations, and editable institution profiles.
 - Independent coach consent and student/report access workflows.
 
-## Application configuration
+## Latest institution profile migration\n\n`20261213082856_institution_profile_management.sql` adds institution contact and location fields, extends the platform institution-list RPC, and adds a platform-admin-only profile update RPC. The update is validated server-side and writes an audit event. It has been applied to the connected KOCIO project; verify the matching migration-history entry before deploying the branch to another environment.\n\n## Application configuration
 
 1. Create a dedicated Supabase project for KOCIO development.
 2. Configure the required Authentication sign-in methods and redirect URLs.
