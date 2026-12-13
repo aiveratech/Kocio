@@ -119,13 +119,35 @@ class StudyTask {
   );
 }
 
-class SubjectExamResult {
-  SubjectExamResult(this.subject, this.correct, this.wrong, this.empty);
-  String subject;
+class TopicExamBreakdown {
+  TopicExamBreakdown(this.topic, this.correct, this.wrong, this.empty);
+  String topic;
   int correct, wrong, empty;
   double get net => correct - wrong / 4;
-  Map<String, dynamic> toJson() => {'subject': subject, 'correct': correct, 'wrong': wrong, 'empty': empty};
-  factory SubjectExamResult.fromJson(Map<String, dynamic> j) => SubjectExamResult(j['subject'] ?? 'Ders', j['correct'] ?? 0, j['wrong'] ?? 0, j['empty'] ?? 0);
+  Map<String, dynamic> toJson() => {'topic': topic, 'correct': correct, 'wrong': wrong, 'empty': empty};
+  factory TopicExamBreakdown.fromJson(Map<String, dynamic> j) => TopicExamBreakdown(
+    (j['topic'] ?? 'Konu').toString(),
+    (j['correct'] as num?)?.toInt() ?? 0,
+    (j['wrong'] as num?)?.toInt() ?? 0,
+    (j['empty'] as num?)?.toInt() ?? 0,
+  );
+}
+
+class SubjectExamResult {
+  SubjectExamResult(this.subject, this.correct, this.wrong, this.empty, {this.topicResults = const []});
+  String subject;
+  int correct, wrong, empty;
+  List<TopicExamBreakdown> topicResults;
+  double get net => correct - wrong / 4;
+  Map<String, dynamic> toJson() => {
+    'subject': subject, 'correct': correct, 'wrong': wrong, 'empty': empty,
+    'topicResults': topicResults.map((e) => e.toJson()).toList(),
+  };
+  factory SubjectExamResult.fromJson(Map<String, dynamic> j) => SubjectExamResult(
+    j['subject'] ?? 'Ders', j['correct'] ?? 0, j['wrong'] ?? 0, j['empty'] ?? 0,
+    topicResults: ((j['topicResults'] as List?) ?? [])
+      .map((item) => TopicExamBreakdown.fromJson(Map<String, dynamic>.from(item as Map))).toList(),
+  );
 }
 
 class ExamRecord {
@@ -5023,6 +5045,34 @@ class _StudentHomeState extends State<StudentHome> {
       icon: const Icon(Icons.subject),
       label: const Text('Son denemeye ders bazlı sonuç ekle'),
     ),
+    const SizedBox(height: 8),
+    OutlinedButton.icon(
+      onPressed: () async {
+        if (exams.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önce bir deneme kaydet.')));
+          return;
+        }
+        final result = await _editTopicExamResults();
+        if (result == null || result.isEmpty || !mounted) return;
+        setState(() {
+          for (final entry in result.entries) {
+            final existingIndex = exams.first.subjectResults.indexWhere((item) => item.subject.toLowerCase() == entry.key.toLowerCase());
+            if (existingIndex >= 0) {
+              exams.first.subjectResults[existingIndex].topicResults = entry.value;
+            } else {
+              final correct = entry.value.fold<int>(0, (sum, item) => sum + item.correct);
+              final wrong = entry.value.fold<int>(0, (sum, item) => sum + item.wrong);
+              final empty = entry.value.fold<int>(0, (sum, item) => sum + item.empty);
+              exams.first.subjectResults.add(SubjectExamResult(entry.key, correct, wrong, empty, topicResults: entry.value));
+            }
+          }
+        });
+        await _save();
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Konu bazlı sonuçlar son denemeye eklendi.')));
+      },
+      icon: const Icon(Icons.account_tree_outlined),
+      label: const Text('Son denemeye konu bazlı sonuç ekle'),
+    ),
     const SizedBox(height: 16),
     _sectionTitle('Deneme geçmişim'),
     if (exams.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(18), child: Text('Henüz deneme kaydı yok.'))),
@@ -5081,9 +5131,68 @@ class _StudentHomeState extends State<StudentHome> {
             const SizedBox(width: 10),
             Text(r.net.toStringAsFixed(2), style: const TextStyle(color: blue, fontWeight: FontWeight.w900)),
           ]),
+          if (r.topicResults.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 12, top: 5),
+              child: Column(children: r.topicResults.map((topic) => Row(children: [
+                Expanded(child: Text('• ${topic.topic}', style: const TextStyle(color: Colors.blueGrey, fontSize: 12))),
+                Text('D ${topic.correct} · Y ${topic.wrong} · B ${topic.empty} · ${topic.net.toStringAsFixed(2)} net', style: const TextStyle(color: Colors.blueGrey, fontSize: 11)),
+              ])).toList()),
+            ),
         )).toList())),
     ])))),
   ]);
+  }
+
+  Future<Map<String, List<TopicExamBreakdown>>?> _editTopicExamResults() async {
+    final rows = <Map<String, TextEditingController>>[];
+    void addRow([String subject = '', String topic = '']) => rows.add({
+      'subject': TextEditingController(text: subject),
+      'topic': TextEditingController(text: topic),
+      'correct': TextEditingController(text: '0'),
+      'wrong': TextEditingController(text: '0'),
+      'empty': TextEditingController(text: '0'),
+    });
+    addRow('Türkçe', 'Paragraf');
+    addRow('Matematik', 'Problemler');
+    final result = await showDialog<Map<String, List<TopicExamBreakdown>>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(builder: (context, setDialog) => AlertDialog(
+        title: const Text('Konu bazlı deneme analizi'),
+        content: SizedBox(width: 540, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Her satırda ders, konu ve doğru/yanlış/boş sayılarını gir. Aynı derse birden fazla konu ekleyebilirsin.', style: TextStyle(color: Colors.blueGrey)),
+          const SizedBox(height: 10),
+          ...rows.map((row) => Card(child: Padding(padding: const EdgeInsets.all(10), child: Column(children: [
+            TextField(controller: row['subject'], decoration: const InputDecoration(labelText: 'Ders')),
+            TextField(controller: row['topic'], decoration: const InputDecoration(labelText: 'Konu')),
+            Row(children: [for (final key in ['correct', 'wrong', 'empty']) ...[
+              if (key != 'correct') const SizedBox(width: 6),
+              Expanded(child: TextField(controller: row[key], keyboardType: TextInputType.number, decoration: InputDecoration(labelText: key == 'correct' ? 'Doğru' : key == 'wrong' ? 'Yanlış' : 'Boş'))),
+            ]]),
+          ])))),
+          Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: () => setDialog(() => addRow()), icon: const Icon(Icons.add), label: const Text('Konu satırı ekle'))),
+        ]))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () {
+            final parsed = <String, List<TopicExamBreakdown>>{};
+            for (final row in rows) {
+              final subject = row['subject']!.text.trim();
+              final topic = row['topic']!.text.trim();
+              final c = int.tryParse(row['correct']!.text), w = int.tryParse(row['wrong']!.text), e = int.tryParse(row['empty']!.text);
+              if (subject.isEmpty || topic.isEmpty || c == null || w == null || e == null || c < 0 || w < 0 || e < 0) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ders, konu ve soru sayılarını kontrol et.')));
+                return;
+              }
+              if (c + w + e > 0) parsed.putIfAbsent(subject, () => []).add(TopicExamBreakdown(topic, c, w, e));
+            }
+            Navigator.pop(dialogContext, parsed);
+          }, child: const Text('Konu sonuçlarını kaydet')),
+        ],
+      )),
+    );
+    for (final row in rows) { for (final controller in row.values) { controller.dispose(); } }
+    return result;
   }
 
   Future<List<SubjectExamResult>?> _editSubjectResults() async {
