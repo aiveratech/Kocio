@@ -1209,6 +1209,11 @@ class _KocioLoginScreenState extends State<KocioLoginScreen> {
         if (roles.isEmpty && profile == null) {
           await auth.signOut();
           if (mounted) setState(() => error = 'Bu hesap için aktif kurum üyeliği veya öğrenci profili bulunamadı. Kurum davetiyle hesabını etkinleştir.');
+        } else {
+          // Do not rely only on the asynchronous auth-state listener to leave
+          // the login screen. Resolve and route the freshly authenticated user
+          // immediately after sign-in succeeds.
+          await _resolveSession();
         }
       }
     } on AuthException catch (e) {
