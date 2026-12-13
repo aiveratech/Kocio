@@ -2457,15 +2457,30 @@ class _StudentHomeState extends State<StudentHome> {
       if (!mounted) return;
       setState(() { _studentExcelRows = rows; });
       final valid = rows.where((r) => r['error'] == null).length;
+      String? selectedClassId;
       final proceed = await showDialog<bool>(
         context: context,
-        builder: (dialogContext) => AlertDialog(
+        builder: (dialogContext) => StatefulBuilder(builder: (dialogContext, refreshDialog) => AlertDialog(
           title: const Text('Excel aktarım ön izlemesi'),
           content: SizedBox(width: 480, child: SingleChildScrollView(child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(valid.toString() + ' geçerli / ' + rows.length.toString() + ' toplam satır'),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                value: selectedClassId,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Sınıf / şube (isteğe bağlı)'),
+                items: [
+                  const DropdownMenuItem<String>(value: '', child: Text('Sınıf atama')),
+                  ...institutionClasses.map((item) => DropdownMenuItem<String>(
+                    value: item['id'].toString(),
+                    child: Text(item['name']?.toString() ?? 'Sınıf'),
+                  )),
+                ],
+                onChanged: (value) => refreshDialog(() => selectedClassId = value),
+              ),
               const SizedBox(height: 8),
               ...rows.take(25).map((r) => ListTile(
                 dense: true,
@@ -2484,18 +2499,20 @@ class _StudentHomeState extends State<StudentHome> {
               child: Text(valid.toString() + ' öğrenciyi davet et')),
           ],
         ),
-      );
-      if (proceed == true) await _submitStudentExcelInvites();
+      ));
+      if (proceed == true) await _submitStudentExcelInvites(
+        selectedClassId == null || selectedClassId!.isEmpty ? null : selectedClassId);
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Excel dosyası açılamadı: ' + e.toString())));
     }
   }
 
-  Future<void> _submitStudentExcelInvites() async {
+  Future<void> _submitStudentExcelInvites(String? classId) async {
     if (adminInstitutionId == null) return;
     final rows = _studentExcelRows.where((r) => r['error'] == null).map((r) => {
       'email': r['email'], 'display_name': r['display_name'],
+      if (classId != null) 'class_id': classId,
     }).toList();
     setState(() => _studentExcelLoading = true);
     try {
