@@ -313,6 +313,18 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
           .maybeSingle();
       final isOwner = platformAdmin != null &&
           const ['owner', 'super_admin'].contains(platformAdmin['admin_role']?.toString());
+      // Platform owners must never be downgraded to a learner workspace by
+      // failures in unrelated membership, guardian, or coach lookups.
+      if (isOwner) {
+        if (mounted) setState(() {
+          isPlatformOwner = true;
+          availableWorkspaces = [];
+          activeRole = null;
+          selectedInstitutionId = null;
+          resolving = false;
+        });
+        return;
+      }
       final rows = await Supabase.instance.client.from('memberships')
           .select('role,institution_id')
           .eq('user_id', user.id).eq('status', 'active');
