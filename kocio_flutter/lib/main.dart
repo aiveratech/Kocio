@@ -391,23 +391,16 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
       // workspaces; platform admins are routed separately below.
       final profile = await Supabase.instance.client.from('profiles')
           .select('id').eq('id', user.id).maybeSingle();
-      if (profile != null) {
-        if (!workspaces.any((workspace) =>
-            workspace['role'] == 'student' && workspace['institutionId'] == '')) {
-          workspaces.add({
-            'role': 'student',
-            'institutionId': '',
-            'institutionName': 'Bireysel Öğrenci Hesabı',
-          });
-        }
-        if (!workspaces.any((workspace) =>
-            workspace['role'] == 'coach' && workspace['institutionId'] == '')) {
-          workspaces.add({
-            'role': 'coach',
-            'institutionId': '',
-            'institutionName': 'Bireysel Koç Hesabı',
-          });
-        }
+      // A profile row is shared by every account type; it does not mean
+      // the user also owns an independent student/coach workspace.
+      // Only offer the standalone learner workspace when there is no active
+      // institution membership and no explicit parent/coach consent workspace.
+      if (profile != null && memberships.isEmpty && workspaces.isEmpty) {
+        workspaces.add({
+          'role': 'student',
+          'institutionId': '',
+          'institutionName': 'Bireysel Öğrenci Hesabı',
+        });
       }
       String? resolvedRole = workspaces.isNotEmpty ? workspaces.first['role'] : null;
       if (resolvedRole == null) {
