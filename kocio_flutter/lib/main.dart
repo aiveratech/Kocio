@@ -474,7 +474,7 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
         }),
       );
     }
-    if (role == null) return const KocioLoginScreen();
+    if (role == null) return KocioLoginScreen(onAuthenticated: _resolveSession);
     if (role == 'unassigned') return const KocioUnassignedScreen();
     return StudentHome(
       initialRole: role,
@@ -1169,7 +1169,8 @@ class _KocioPasswordRecoveryScreenState extends State<KocioPasswordRecoveryScree
 }
 
 class KocioLoginScreen extends StatefulWidget {
-  const KocioLoginScreen({super.key});
+  const KocioLoginScreen({super.key, this.onAuthenticated});
+  final Future<void> Function()? onAuthenticated;
   @override
   State<KocioLoginScreen> createState() => _KocioLoginScreenState();
 }
@@ -1213,7 +1214,7 @@ class _KocioLoginScreenState extends State<KocioLoginScreen> {
           // Do not rely only on the asynchronous auth-state listener to leave
           // the login screen. Resolve and route the freshly authenticated user
           // immediately after sign-in succeeds.
-          await _resolveSession();
+          await widget.onAuthenticated?.call();
         }
       }
     } on AuthException catch (e) {
