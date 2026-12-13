@@ -402,7 +402,43 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
         resolving = false;
       });
     } catch (_) {
-      if (mounted) setState(() { activeRole = null; isPlatformOwner = false; resolving = false; });
+      // Keep a valid authenticated session alive if an optional workspace lookup
+      // fails (for example, a policy/query issue in a secondary table). A profile
+      // is sufficient for the independent student workspace; never send a
+      // signed-in user back to the login form just because role discovery failed.
+      final signedInUser = supabaseConfigured
+          ? Supabase.instance.client.auth.currentUser
+          : null;
+      if (signedInUser != null) {
+        var hasProfile = false;
+        try {
+          final fallbackProfile = await Supabase.instance.client
+              .from('profiles').select('id')
+              .eq('id', signedInUser.id).maybeSingle();
+          hasProfile = fallbackProfile != null;
+        } catch (_) {
+          // Fall through to a restricted, authenticated account state below.
+        }
+        if (mounted) setState(() {
+          isPlatformOwner = false;
+          availableWorkspaces = hasProfile
+              ? [{
+                  'role': 'student',
+                  'institutionId': '',
+                  'institutionName': 'Bireysel Öğrenci Hesabı',
+                }]
+              : [];
+          activeRole = hasProfile ? 'student' : 'unassigned';
+          selectedInstitutionId = '';
+          resolving = false;
+        });
+      } else if (mounted) {
+        setState(() {
+          activeRole = null;
+          isPlatformOwner = false;
+          resolving = false;
+        });
+      }
     }
   }
   void _handleAuthState(AuthState state) {
