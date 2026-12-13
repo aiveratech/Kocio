@@ -33,6 +33,7 @@ jobs:
           nl = chr(10)
           gradle = Path('android/app/build.gradle.kts')
           s = gradle.read_text()
+          import re
           if 'compileSdk = flutter.compileSdkVersion' in s:
               s = s.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36', 1)
           elif 'compileSdk = 34' in s:
