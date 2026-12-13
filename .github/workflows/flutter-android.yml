@@ -91,6 +91,33 @@ jobs:
       - name: Install packages
         working-directory: build_app
         run: flutter pub get
+      - name: Align Android plugin compile SDK versions
+        working-directory: build_app
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          roots = [Path('android'), Path.home() / '.pub-cache' / 'hosted' / 'pub.dev']
+          changed = []
+          for root in roots:
+              if not root.exists():
+                  continue
+              for gradle in list(root.rglob('build.gradle')) + list(root.rglob('build.gradle.kts')):
+                  try:
+                      source = gradle.read_text()
+                  except (OSError, UnicodeDecodeError):
+                      continue
+                  updated = re.sub(r'(compileSdkVersion\\s+|compileSdk\\s*=\\s*)flutter\\.compileSdkVersion', r'\\g<1>36', source)
+                  updated = re.sub(r'(compileSdkVersion\\s+|compileSdk\\s*=\\s*)34\\b', r'\\g<1>36', updated)
+                  if updated != source:
+                      gradle.write_text(updated)
+                      changed.append(str(gradle))
+          print(f'Updated compileSdk to 36 in {len(changed)} Android Gradle files')
+          for path in changed:
+              print(path)
+          if not any('file_picker' in path or 'flutter_plugin_android_lifecycle' in path for path in changed):
+              print('Plugin compileSdk overrides were not found by name; app-level SDK remains 36.')
+          PY
       - name: Analyze
         working-directory: build_app
         run: flutter analyze lib --no-fatal-infos
