@@ -1715,6 +1715,8 @@ class _StudentHomeState extends State<StudentHome> {
   String student = 'Demo Öğrenci';
   String studentId = '';
   String institutionName = '';
+  String? _linkedInstitutionId;
+  bool get _isInstitutionStudent => widget.initialRole == 'student' && ((_linkedInstitutionId ?? widget.initialInstitutionId)?.isNotEmpty ?? false);
   String coachName = '';
   String examGoal = '';
   List<String> examGoals = [];
@@ -1780,7 +1782,13 @@ class _StudentHomeState extends State<StudentHome> {
   void initState() {
     super.initState();
     tab = (widget.initialRole == 'coach' || widget.initialRole == 'institution_admin') ? 7 : 0;
+    _linkedInstitutionId = widget.initialInstitutionId;
     _load();
+    if (widget.initialInstitutionId != null && widget.initialInstitutionId!.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadLinkedInstitution();
+      });
+    }
     if (widget.initialRole == 'institution_admin') {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _loadInstitutionAdminData();
@@ -2953,6 +2961,26 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+  Future<void> _loadLinkedInstitution() async {
+    final institutionId = _linkedInstitutionId ?? widget.initialInstitutionId;
+    if (institutionId == null || institutionId.isEmpty || !supabaseConfigured) return;
+    try {
+      final row = await Supabase.instance.client.from('institutions')
+          .select('id,name').eq('id', institutionId).maybeSingle();
+      if (!mounted || row == null) return;
+      setState(() {
+        _linkedInstitutionId = institutionId;
+        institutionName = row['name']?.toString() ?? 'Kurum';
+      });
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_storageKey('institutionName'), institutionName);
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Kurum bilgisi alınamadı: ${e.message}')),
+      );
+    }
+  }
+
   Future<void> _redeemInstitutionInvite() async {
     if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Davet kodunu kullanmak için önce hesabına giriş yap.')));
@@ -2971,6 +2999,17 @@ class _StudentHomeState extends State<StudentHome> {
       if (code == null || code.isEmpty) return;
       final result = await Supabase.instance.client.rpc('redeem_institution_invite', params: {'p_code': code});
       final role = (result is Map ? result['role'] : null)?.toString() ?? 'member';
+      final institutionId = (result is Map ? result['institution_id'] : null)?.toString();
+      if (institutionId != null && institutionId.isNotEmpty) {
+        final row = await Supabase.instance.client.from('institutions')
+            .select('id,name').eq('id', institutionId).maybeSingle();
+        if (mounted) setState(() {
+          _linkedInstitutionId = institutionId;
+          institutionName = row?['name']?.toString() ?? 'Kurum';
+        });
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_storageKey('institutionName'), institutionName);
+      }
       await _syncProfileToCloud();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Kuruma başarıyla katıldın. Rolün: ${role == 'coach' ? 'Koç' : role == 'parent' ? 'Veli' : 'Öğrenci'}')));
     } on PostgrestException catch (e) {
@@ -5481,29 +5520,44 @@ class _StudentHomeState extends State<StudentHome> {
             width: 520,
             height: MediaQuery.of(context).size.height * .68,
             child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Card(
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  title: const Text('Cihazdaki yerel kayıt kodu', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
-                  subtitle: SelectableText(studentId, style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
-                  trailing: IconButton(
-                    tooltip: 'Kodu kopyala',
-                    icon: const Icon(Icons.copy, color: blue),
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: studentId));
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Öğrenci kodu kopyalandı.')));
-                    },
+              if (!_isInstitutionStudent) ...[
+                Card(
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    title: const Text('Cihazdaki yerel kayıt kodu', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
+                    subtitle: SelectableText(studentId, style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                    trailing: IconButton(
+                      tooltip: 'Kodu kopyala',
+                      icon: const Icon(Icons.copy, color: blue),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: studentId));
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Öğrenci kodu kopyalandı.')));
+                      },
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              const Text('Bilgi: Bu kod KOCIO giriş hesabın veya kurum davet kodun değildir. Yalnızca bu cihazdaki yerel öğrenci kaydını tanımlar.', style: TextStyle(fontSize: 12, height: 1.35, color: Colors.blueGrey)),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: _redeemInstitutionInvite,
-                icon: const Icon(Icons.group_add_outlined),
-                label: const Text('Kurum davet koduyla katıl'),
-              ),
+                const SizedBox(height: 8),
+                const Text('Bilgi: Bu kod KOCIO giriş hesabın veya kurum davet kodun değildir. Yalnızca bu cihazdaki yerel öğrenci kaydını tanımlar.', style: TextStyle(fontSize: 12, height: 1.35, color: Colors.blueGrey)),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _redeemInstitutionInvite,
+                  icon: const Icon(Icons.group_add_outlined),
+                  label: const Text('Kurum davet koduyla katıl'),
+                ),
+              ] else ...[
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.apartment_rounded, color: blue),
+                    title: const Text('Bağlı kurum', style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
+                    subtitle: Text(institutionName.isEmpty ? 'Kurum bilgisi yükleniyor…' : institutionName,
+                      style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                    trailing: const Icon(Icons.verified_rounded, color: Colors.green),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text('Kurum üyeliğin davet kodunla doğrulandı. Kurum bilgisi yönetici tarafından yönetilir.',
+                  style: TextStyle(fontSize: 12, height: 1.35, color: Colors.blueGrey)),
+              ],
               const SizedBox(height: 12),
               const Text('VERİ VE YEDEKLEME', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: navy, letterSpacing: 0.6)),
               const SizedBox(height: 6),
@@ -5515,7 +5569,14 @@ class _StudentHomeState extends State<StudentHome> {
               const Text('Yedek panoya JSON olarak kopyalanır. Başka cihazda aynı yedek metnini panoya kopyalayıp geri yükleyebilirsin.', style: TextStyle(fontSize: 11, color: Colors.blueGrey)),
               const SizedBox(height: 12),
               TextField(controller: name, decoration: const InputDecoration(labelText: 'Ad soyad')),
-              TextField(controller: institution, decoration: const InputDecoration(labelText: 'Kurum / okul (isteğe bağlı)')),
+              if (_isInstitutionStudent)
+                InputDecorator(
+                  decoration: const InputDecoration(labelText: 'Kurum / okul'),
+                  child: Text(institutionName.isEmpty ? 'Kurum bilgisi yükleniyor…' : institutionName,
+                    style: const TextStyle(fontWeight: FontWeight.w700, color: navy)),
+                )
+              else
+                TextField(controller: institution, decoration: const InputDecoration(labelText: 'Kurum / okul (isteğe bağlı)')),
               TextField(controller: coach, decoration: const InputDecoration(labelText: 'Sorumlu koç (isteğe bağlı)')),
               const SizedBox(height: 14),
               const Text('HEDEF SINAVLAR', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: navy, letterSpacing: .6)),
