@@ -127,39 +127,27 @@ void main() {
     );
   });
 
-  test('independent student fallback requires successful role lookups', () {
-    expect(
-      canUseIndependentStudentFallback(
-        membershipLookupSucceeded: true,
-        platformAdminLookupSucceeded: true,
-        hasProfile: true,
-      ),
-      isTrue,
+  test('independent student fallback requires all role lookups to succeed', () {
+    bool allowed({
+      bool membership = true,
+      bool platform = true,
+      bool guardian = true,
+      bool coach = true,
+      bool profile = true,
+    }) => canUseIndependentStudentFallback(
+      membershipLookupSucceeded: membership,
+      platformAdminLookupSucceeded: platform,
+      guardianLookupSucceeded: guardian,
+      coachConsentLookupSucceeded: coach,
+      hasProfile: profile,
     );
-    expect(
-      canUseIndependentStudentFallback(
-        membershipLookupSucceeded: false,
-        platformAdminLookupSucceeded: true,
-        hasProfile: true,
-      ),
-      isFalse,
-    );
-    expect(
-      canUseIndependentStudentFallback(
-        membershipLookupSucceeded: true,
-        platformAdminLookupSucceeded: false,
-        hasProfile: true,
-      ),
-      isFalse,
-    );
-    expect(
-      canUseIndependentStudentFallback(
-        membershipLookupSucceeded: true,
-        platformAdminLookupSucceeded: true,
-        hasProfile: false,
-      ),
-      isFalse,
-    );
+
+    expect(allowed(), isTrue);
+    expect(allowed(membership: false), isFalse);
+    expect(allowed(platform: false), isFalse);
+    expect(allowed(guardian: false), isFalse);
+    expect(allowed(coach: false), isFalse);
+    expect(allowed(profile: false), isFalse);
   });
 
 }
