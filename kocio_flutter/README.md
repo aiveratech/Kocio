@@ -19,7 +19,7 @@ Run locally with `flutter pub get` and `flutter run`, or use `.github/workflows/
 
 ## Data and backend status
 
-The app uses Supabase Auth and a shared Supabase database for account identity, active memberships, role-aware workspaces, institution rosters, invitations, coach/student relationships, guardian consent, coach tasks, exam records and catalog-backed topic progress. SharedPreferences remains the local cache and offline store. Cloud synchronization is not yet uniformly automatic: some records are synchronized from explicit controls or feature-specific actions. The displayed local student code is a device-local identifier only; it is not a login or invitation credential.
+The app uses Supabase Auth and a shared Supabase database for account identity, active memberships, role-aware workspaces, institution rosters, invitations, coach/student relationships, guardian consent, coach tasks, exam records and catalog-backed topic progress. SharedPreferences remains the local cache and offline store. Signed-in student workspaces now restore cloud learning records on account load. Uploading local changes remains explicit for daily tasks, weekly plans, notes, focus sessions, exams and topic progress; complete bidirectional sync, deletion tombstones and conflict resolution are still pending. The displayed local student code is a device-local identifier only; it is not a login or invitation credential.
 
 See [the shared backend contract](../docs/backend-contract.md) for the proposed roles, API surface, sync rules and security requirements. This is a design baseline, not a deployed service.
 
