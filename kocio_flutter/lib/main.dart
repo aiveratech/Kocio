@@ -427,7 +427,13 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
   Future<void> _resolveSession() async {
     final user = supabaseConfigured ? Supabase.instance.client.auth.currentUser : null;
     if (user == null) {
-      if (mounted) setState(() { activeRole = null; hasPlatformAdminAccess = false; resolving = false; });
+      if (mounted) setState(() {
+        activeRole = null;
+        hasPlatformAdminAccess = false;
+        availableWorkspaces = [];
+        selectedInstitutionId = null;
+        resolving = false;
+      });
       return;
     }
     try {
