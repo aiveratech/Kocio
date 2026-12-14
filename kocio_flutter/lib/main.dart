@@ -4084,6 +4084,29 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+  Widget _institutionMemberGroup(String title, List<Map<String, dynamic>> members, IconData icon) {
+    return ExpansionTile(
+      leading: Icon(icon, color: blue, size: 20),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+      trailing: Chip(label: Text('${members.length}')),
+      children: members.isEmpty
+          ? [const ListTile(dense: true, title: Text('Bu rolde henüz aktif üye yok.', style: TextStyle(color: Colors.blueGrey)))]
+          : members.map((member) {
+              final name = (member['display_name'] ?? '').toString().trim();
+              return ListTile(
+                dense: true,
+                leading: CircleAvatar(
+                  radius: 16,
+                  backgroundColor: const Color(0xFFEAF2FF),
+                  child: Icon(icon, size: 17, color: blue),
+                ),
+                title: Text(name.isEmpty ? 'İsimsiz üye' : name),
+                subtitle: Text('Üye hesabı'),
+              );
+            }).toList(),
+    );
+  }
+
   Widget _coachPreview() => ListView(
     padding: const EdgeInsets.all(16),
     children: [
