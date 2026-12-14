@@ -2461,7 +2461,7 @@ class _StudentHomeState extends State<StudentHome> {
         ],
       ),
       body: SafeArea(child: loaded ? pages[tab] : const Center(child: CircularProgressIndicator())),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: widget.initialRole == 'coach' ? null : NavigationBar(
         selectedIndex: tab < 4 ? tab : 4,
         onDestinationSelected: (v) { if (v < 4) { setState(() => tab = v); } else { _openMore(); } },
         destinations: const [
@@ -4705,38 +4705,7 @@ class _StudentHomeState extends State<StudentHome> {
       ))),
       ],
       if (widget.initialRole == 'coach') ...[
-      _sectionTitle('Öğrenci kartı taslağı'),
-      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(student, style: const TextStyle(fontWeight: FontWeight.w900, color: navy, fontSize: 18)),
-        Text(examGoal, style: const TextStyle(color: Colors.blueGrey)),
-        const Divider(height: 24),
-        _profileLine(Icons.badge_outlined, 'Yerel kayıt kodu', studentId),
-        _profileLine(Icons.account_balance_outlined, 'Kurum', institutionName.isEmpty ? 'Belirtilmedi' : institutionName),
-        _profileLine(Icons.person_pin_outlined, 'Sorumlu koç', coachName.isEmpty ? 'Atanmadı' : coachName),
-        _profileLine(Icons.flag_outlined, 'Hedef', targetNote),
-        const Divider(height: 24),
-        Text('Günlük görev: ' + completed.toString() + '/' + tasks.length.toString(), style: const TextStyle(color: navy, fontWeight: FontWeight.w700)),
-        Text('Konu ilerlemesi: %' + averageTopicProgress.round().toString()),
-        Text('Son deneme ortalaması: ' + averageRecentNet.toStringAsFixed(2) + ' net'),
-        const SizedBox(height: 14),
-        Row(children: [
-          Expanded(child: OutlinedButton.icon(
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: studentId));
-              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Yerel öğrenci kodu kopyalandı.')));
-            },
-            icon: const Icon(Icons.copy, size: 18),
-            label: const Text('Kodu kopyala'),
-          )),
-          const SizedBox(width: 8),
-          Expanded(child: FilledButton.icon(
-            onPressed: _copyProgressReport,
-            icon: const Icon(Icons.description_outlined, size: 18),
-            label: const Text('Raporu kopyala'),
-          )),
-        ]),
-      ]))),
-      _sectionTitle('Koç takip akışı'),
+            _sectionTitle('Koç takip akışı'),
       Card(child: Column(children: [
         _coachStep(Icons.person_search_outlined, '1', 'Öğrenciyi tanı', 'Hedef sınavı, kurum bilgisi ve öğrenci kodunu doğrula.'),
         const Divider(height: 1, indent: 52),
