@@ -147,6 +147,22 @@ List<Map<String, dynamic>> mergeTopicProgressRows(
   return result;
 }
 
+List<Map<String, dynamic>> mergeParentReportRows(
+  List<dynamic> institutionRows,
+  List<dynamic> consentedRows,
+) {
+  final merged = <String, Map<String, dynamic>>{};
+  for (final raw in [...institutionRows, ...consentedRows]) {
+    final report = Map<String, dynamic>.from(raw as Map);
+    final studentId = (report['student_id'] ?? '').toString();
+    if (studentId.isNotEmpty) {
+      // Prefer the institution report when the same student appears in both.
+      merged.putIfAbsent(studentId, () => report);
+    }
+  }
+  return merged.values.toList();
+}
+
 class StudyTask {
   StudyTask(this.title, this.subject, this.minutes, {this.done = false, String? id})
       : id = id ?? DateTime.now().microsecondsSinceEpoch.toString();
@@ -3376,15 +3392,7 @@ class _StudentHomeState extends State<StudentHome> {
       // student ID so one relationship never hides the other.
       final consentedReports =
           await client.rpc('get_consented_student_reports') as List;
-      final reportsByStudent = <String, Map<String, dynamic>>{};
-      for (final raw in [...institutionReports, ...consentedReports]) {
-        final report = Map<String, dynamic>.from(raw as Map);
-        final studentId = (report['student_id'] ?? '').toString();
-        if (studentId.isNotEmpty) {
-          reportsByStudent.putIfAbsent(studentId, () => report);
-        }
-      }
-      final reports = reportsByStudent.values.toList();
+      final reports = mergeParentReportRows(institutionReports, consentedReports);
       if (!mounted) return;
       if (reports.isEmpty) {
         final emptyMessage = hasInstitutionParentMembership
