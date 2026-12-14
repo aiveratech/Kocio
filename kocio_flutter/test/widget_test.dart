@@ -127,4 +127,28 @@ void main() {
     );
   });
 
+  test('independent student fallback requires successful membership lookup', () {
+    expect(
+      canUseIndependentStudentFallback(
+        membershipLookupSucceeded: true,
+        hasProfile: true,
+      ),
+      isTrue,
+    );
+    expect(
+      canUseIndependentStudentFallback(
+        membershipLookupSucceeded: false,
+        hasProfile: true,
+      ),
+      isFalse,
+    );
+    expect(
+      canUseIndependentStudentFallback(
+        membershipLookupSucceeded: true,
+        hasProfile: false,
+      ),
+      isFalse,
+    );
+  });
+
 }
