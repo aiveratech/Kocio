@@ -149,9 +149,10 @@ List<Map<String, dynamic>> mergeTopicProgressRows(
 
 bool canUseIndependentStudentFallback({
   required bool membershipLookupSucceeded,
+  required bool platformAdminLookupSucceeded,
   required bool hasProfile,
 }) =>
-    membershipLookupSucceeded && hasProfile;
+    membershipLookupSucceeded && platformAdminLookupSucceeded && hasProfile;
 
 List<String> resolveCoachInstitutionScope(
   List<String> membershipInstitutionIds,
@@ -483,10 +484,9 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
         resolving = false;
       });
     } catch (_) {
-      // Keep a valid authenticated session alive if an optional workspace lookup
-      // fails (for example, a policy/query issue in a secondary table). A profile
-      // is sufficient for the independent student workspace; never send a
-      // signed-in user back to the login form just because role discovery failed.
+      // Keep the authenticated session alive, but never guess a workspace when
+      // authoritative role lookups fail. In particular, a shared profile row
+      // alone must not downgrade an institution or platform admin to student.
       final signedInUser = supabaseConfigured
           ? Supabase.instance.client.auth.currentUser
           : null;
@@ -496,6 +496,7 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
         // must never downgrade an institution administrator to a student.
         List<Map<String, String>> recoveredWorkspaces = [];
         var membershipLookupSucceeded = false;
+        var platformAdminLookupSucceeded = false;
         var recoveredPlatformAdminAccess = false;
         try {
           final fallbackAdmin = await Supabase.instance.client
@@ -503,6 +504,7 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
               .select('admin_role,status')
               .eq('user_id', signedInUser.id)
               .maybeSingle();
+          platformAdminLookupSucceeded = true;
           recoveredPlatformAdminAccess = hasActivePlatformAdminAccess(
             fallbackAdmin == null
                 ? null
@@ -538,8 +540,7 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
             'institutionName': 'Kurum',
           }).toList();
         } catch (_) {
-          // Continue to the restricted profile fallback only if membership
-          // discovery itself is unavailable.
+          // Without authoritative membership data, do not infer a student role.
         }
         var hasProfile = false;
         try {
@@ -553,6 +554,7 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
         if (recoveredWorkspaces.isEmpty &&
             canUseIndependentStudentFallback(
               membershipLookupSucceeded: membershipLookupSucceeded,
+              platformAdminLookupSucceeded: platformAdminLookupSucceeded,
               hasProfile: hasProfile,
             )) {
           recoveredWorkspaces.add({
