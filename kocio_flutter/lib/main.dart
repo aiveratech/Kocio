@@ -1560,8 +1560,10 @@ class _KocioLoginScreenState extends State<KocioLoginScreen> {
     } on AuthException catch (e) {
       if (mounted) setState(() => error = e.message);
     } on PostgrestException catch (e) {
-      await Supabase.instance.client.auth.signOut();
-      if (mounted) setState(() => error = 'Rol doğrulaması yapılamadı: ' + e.message);
+      // A role/profile lookup failure is not an authentication failure.
+      // Keep the valid session so the entry gate can retry authoritative
+      // workspace resolution without forcing the user to sign in again.
+      if (mounted) setState(() => error = 'Hesabın açık kaldı ancak çalışma alanı doğrulanamadı. Tekrar deneyebilirsin. Ayrıntı: ' + e.message);
     } catch (_) {
       if (mounted) setState(() => error = 'İşlem tamamlanamadı. İnternet bağlantını kontrol et.');
     } finally { if (mounted) setState(() => busy = false); }
