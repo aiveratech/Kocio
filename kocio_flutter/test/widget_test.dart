@@ -150,4 +150,13 @@ void main() {
     expect(allowed(profile: false), isFalse);
   });
 
+  test('terminal invitation errors are distinguished from transient failures', () {
+    expect(isTerminalInviteRedemptionError('Invitation code is invalid, expired, or already used'), isTrue);
+    expect(isTerminalInviteRedemptionError('You are already a member of this institution'), isTrue);
+    expect(isTerminalInviteRedemptionError('Bu davet yalnızca davet edilen e-posta hesabıyla kullanılabilir.'), isTrue);
+    expect(isTerminalInviteRedemptionError('Invalid invitation code'), isTrue);
+    expect(isTerminalInviteRedemptionError('SocketException: connection reset'), isFalse);
+    expect(isTerminalInviteRedemptionError('permission denied for table'), isFalse);
+  });
+
 }
