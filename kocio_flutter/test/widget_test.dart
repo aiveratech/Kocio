@@ -127,18 +127,20 @@ void main() {
     );
   });
 
-  test('independent student fallback requires all role lookups to succeed', () {
+  test('independent student fallback requires complete role resolution', () {
     bool allowed({
       bool membership = true,
       bool platform = true,
       bool guardian = true,
       bool coach = true,
+      bool pendingInvite = false,
       bool profile = true,
     }) => canUseIndependentStudentFallback(
       membershipLookupSucceeded: membership,
       platformAdminLookupSucceeded: platform,
       guardianLookupSucceeded: guardian,
       coachConsentLookupSucceeded: coach,
+      hasPendingInviteCode: pendingInvite,
       hasProfile: profile,
     );
 
@@ -147,6 +149,7 @@ void main() {
     expect(allowed(platform: false), isFalse);
     expect(allowed(guardian: false), isFalse);
     expect(allowed(coach: false), isFalse);
+    expect(allowed(pendingInvite: true), isFalse);
     expect(allowed(profile: false), isFalse);
   });
 
