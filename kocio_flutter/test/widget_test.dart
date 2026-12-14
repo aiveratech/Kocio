@@ -112,4 +112,19 @@ void main() {
     );
   });
 
+  test('coach roster is restricted to the selected institution workspace', () {
+    expect(
+      resolveCoachInstitutionScope(['institution-a', 'institution-b'], 'institution-b'),
+      ['institution-b'],
+    );
+    expect(
+      resolveCoachInstitutionScope(['institution-a', 'institution-b'], ''),
+      isEmpty,
+    );
+    expect(
+      resolveCoachInstitutionScope(['institution-a'], 'institution-other'),
+      isEmpty,
+    );
+  });
+
 }
