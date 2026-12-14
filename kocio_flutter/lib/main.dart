@@ -2420,7 +2420,7 @@ class _StudentHomeState extends State<StudentHome> {
         title: Row(children: [
           Container(width: 42, height: 42, decoration: BoxDecoration(color: navy, borderRadius: BorderRadius.circular(14)), child: const Center(child: Text('K', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)))),
           const SizedBox(width: 12),
-          const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('KOCIO', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1, color: navy)), Text(
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('KOCIO', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1, color: navy)), Text(
             widget.initialRole == 'coach'
                 ? 'Koç çalışma alanı'
                 : widget.initialRole == 'parent'
