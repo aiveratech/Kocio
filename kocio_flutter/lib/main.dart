@@ -147,6 +147,19 @@ List<Map<String, dynamic>> mergeTopicProgressRows(
   return result;
 }
 
+List<String> resolveCoachInstitutionScope(
+  List<String> membershipInstitutionIds,
+  String? requestedInstitutionId,
+) {
+  if (requestedInstitutionId == null || requestedInstitutionId.isEmpty) {
+    return const [];
+  }
+  if (!membershipInstitutionIds.contains(requestedInstitutionId)) {
+    return const [];
+  }
+  return [requestedInstitutionId];
+}
+
 List<Map<String, dynamic>> mergeParentReportRows(
   List<dynamic> institutionRows,
   List<dynamic> consentedRows,
@@ -2402,12 +2415,12 @@ class _StudentHomeState extends State<StudentHome> {
       final institutionIds = (membership as List)
           .map((row) => row['institution_id'] as String).toSet().toList();
       final requestedInstitutionId = widget.initialInstitutionId;
-      final scopedInstitutionIds = requestedInstitutionId != null &&
-              institutionIds.contains(requestedInstitutionId)
-          ? [requestedInstitutionId]
-          : institutionIds;
-      final independentWorkspace = widget.initialInstitutionId == null ||
-          widget.initialInstitutionId!.isEmpty;
+      final scopedInstitutionIds = resolveCoachInstitutionScope(
+        institutionIds,
+        requestedInstitutionId,
+      );
+      final independentWorkspace = requestedInstitutionId == null ||
+          requestedInstitutionId.isEmpty;
       final independentRows = independentWorkspace
           ? await client.rpc('get_independent_coach_students')
           : <dynamic>[];
