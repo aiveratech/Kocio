@@ -3367,16 +3367,29 @@ class _StudentHomeState extends State<StudentHome> {
           .eq('role', 'parent')
           .eq('status', 'active')
           .limit(1);
-      final isIndependentParent = (parentMembership as List).isEmpty;
-      final response = isIndependentParent
-          ? await client.rpc('get_consented_student_reports')
-          : await client.rpc('get_guardian_student_reports');
-      final reports = List<Map<String, dynamic>>.from((response as List).map((row) => Map<String, dynamic>.from(row as Map)));
+      final hasInstitutionParentMembership = (parentMembership as List).isNotEmpty;
+      final institutionReports = hasInstitutionParentMembership
+          ? await client.rpc('get_guardian_student_reports') as List
+          : <dynamic>[];
+      // A parent can have both institution-managed links and independent
+      // student-approved consent links. Load both sources and deduplicate by
+      // student ID so one relationship never hides the other.
+      final consentedReports =
+          await client.rpc('get_consented_student_reports') as List;
+      final reportsByStudent = <String, Map<String, dynamic>>{};
+      for (final raw in [...institutionReports, ...consentedReports]) {
+        final report = Map<String, dynamic>.from(raw as Map);
+        final studentId = (report['student_id'] ?? '').toString();
+        if (studentId.isNotEmpty) {
+          reportsByStudent.putIfAbsent(studentId, () => report);
+        }
+      }
+      final reports = reportsByStudent.values.toList();
       if (!mounted) return;
       if (reports.isEmpty) {
-        final emptyMessage = isIndependentParent
-            ? 'Henüz onaylı öğrenci bağlantın yok. Öğrenciden veli davet kodu iste.'
-            : 'Kurumunda henüz sana eşleştirilmiş öğrenci yok. Kurum yöneticisinden eşleştirme iste.';
+        final emptyMessage = hasInstitutionParentMembership
+            ? 'Henüz kurum veya onaylı bireysel öğrenci bağlantın yok. Kurum yöneticisinden eşleştirme ya da öğrenciden veli davet kodu iste.'
+            : 'Henüz onaylı öğrenci bağlantın yok. Öğrenciden veli davet kodu iste.';
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(emptyMessage)));
         return;
       }
