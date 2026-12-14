@@ -2681,6 +2681,14 @@ class _StudentHomeState extends State<StudentHome> {
           : institutionIds.first;
       final institutionRows = await client.from('institutions')
           .select('id,name').eq('id', institutionId).limit(1);
+      // Publish the authorized institution context before optional roster
+      // profile reads. A missing profile SELECT policy must not block invites.
+      if (mounted) setState(() {
+        adminInstitutionId = institutionId;
+        adminInstitutionName = (institutionRows as List).isEmpty
+            ? 'Kurum'
+            : institutionRows.first['name'] as String;
+      });
       final memberRows = await client.from('memberships')
           .select('user_id,role,status')
           .eq('institution_id', institutionId)
@@ -2693,9 +2701,18 @@ class _StudentHomeState extends State<StudentHome> {
       final parentIds = members.where((row) => row['role'] == 'parent')
           .map((row) => row['user_id'] as String).toSet().toList();
       final profileIds = {...coachIds, ...studentIds, ...parentIds}.toList();
-      final profiles = profileIds.isEmpty ? <dynamic>[] : await client
-          .from('profiles').select('id,display_name,exam_goal,target_note')
-          .inFilter('id', profileIds);
+      List<dynamic> profiles = [];
+      if (profileIds.isNotEmpty) {
+        try {
+          profiles = await client.from('profiles')
+              .select('id,display_name,exam_goal,target_note')
+              .inFilter('id', profileIds);
+        } on PostgrestException catch (e) {
+          // Profile roster visibility is being reconciled at the database
+          // layer. Keep institution administration and invitations usable.
+          debugPrint('KOCIO institution roster profile read unavailable: ${e.message}');
+        }
+      }
       final profileMap = {for (final row in profiles) row['id'] as String: Map<String, dynamic>.from(row)};
       final coaches = coachIds.map((id) => profileMap[id] ?? {'id': id, 'display_name': 'İsimsiz koç'}).toList();
       final students = studentIds.map((id) => profileMap[id] ?? {'id': id, 'display_name': 'İsimsiz öğrenci'}).toList();
@@ -3128,6 +3145,8 @@ class _StudentHomeState extends State<StudentHome> {
               ));
             } on PostgrestException catch (e) {
               if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Davet kodu oluşturulamadı: ${e.message}')));
+            } catch (e) {
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Davet kodu oluşturulamadı: $e')));
             }
           }, child: const Text('Kod oluştur')),
         ],
