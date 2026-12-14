@@ -5181,6 +5181,35 @@ class _StudentHomeState extends State<StudentHome> {
   Future<void> _syncProfileToCloud() async {
     if (!supabaseConfigured) return;
     await _activateAccountStorage();
+    // Only student accounts own personal learning data. Other roles may
+    // update their profile identity, but must never sync student plans/results.
+    if (widget.initialRole != 'student') {
+      final client = Supabase.instance.client;
+      final user = client.auth.currentUser;
+      if (user == null) return;
+      try {
+        final remote = await client.from('profiles')
+            .select('display_name')
+            .eq('id', user.id)
+            .maybeSingle();
+        if (remote != null && mounted) {
+          final remoteName = (remote['display_name'] ?? '').toString().trim();
+          if (remoteName.isNotEmpty && (student == 'Demo Öğrenci' || student.isEmpty)) {
+            setState(() => student = remoteName);
+          }
+        }
+        await _save();
+      } on PostgrestException catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Profil bilgisi alınamadı: ${e.message}')),
+        );
+      } catch (_) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Profil bilgisi eşitlenemedi.')),
+        );
+      }
+      return;
+    }
     final client = Supabase.instance.client;
     final user = client.auth.currentUser;
     if (user == null) return;
@@ -5747,7 +5776,92 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+  Future<void> _editRoleProfile() async {
+    final name = TextEditingController(text: student);
+    final roleLabel = switch (widget.initialRole) {
+      'institution_admin' => 'Kurum yöneticisi',
+      'coach' => 'Koç',
+      'parent' => 'Veli',
+      _ => 'Hesap',
+    };
+    final institutionLabel = widget.initialRole == 'institution_admin'
+        ? adminInstitutionName
+        : institutionName;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: Row(children: [
+          const CircleAvatar(backgroundColor: Color(0xFFEAF2FF), child: Icon(Icons.manage_accounts_outlined, color: navy)),
+          const SizedBox(width: 10),
+          Expanded(child: Text('$roleLabel profili', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: navy))),
+        ]),
+        content: SizedBox(
+          width: 440,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            TextField(controller: name, decoration: const InputDecoration(labelText: 'Ad soyad / görünen ad')),
+            if (widget.initialRole == 'institution_admin') ...[
+              const SizedBox(height: 12),
+              InputDecorator(
+                decoration: const InputDecoration(labelText: 'Yönetilen kurum'),
+                child: Text(institutionLabel.isEmpty ? 'Kurum bilgisi yükleniyor…' : institutionLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
+              ),
+              const SizedBox(height: 8),
+              const Text('Kurum üyeleri, koç ve veli davetleri ile sınıf işlemleri Kurum yönetimi ekranından yapılır.',
+                style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
+            ] else if (institutionLabel.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              InputDecorator(
+                decoration: const InputDecoration(labelText: 'Bağlı kurum'),
+                child: Text(institutionLabel, style: const TextStyle(fontWeight: FontWeight.w700, color: navy)),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Text(
+              Supabase.instance.client.auth.currentUser?.email ?? '',
+              style: const TextStyle(fontSize: 12, color: Colors.blueGrey),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Kaydet')),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      final displayName = name.text.trim().isEmpty ? roleLabel : name.text.trim();
+      setState(() => student = displayName);
+      await _save();
+      final user = Supabase.instance.client.auth.currentUser;
+      if (supabaseConfigured && user != null) {
+        try {
+          await Supabase.instance.client.from('profiles').update({
+            'display_name': displayName,
+          }).eq('id', user.id);
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Profil bilgileri kaydedildi.')),
+          );
+        } on PostgrestException catch (e) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Profil kaydedilemedi: ${e.message}')),
+          );
+        } catch (_) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Profil kaydedilemedi. Daha sonra tekrar dene.')),
+          );
+        }
+      }
+    }
+    name.dispose();
+  }
+
   Future<void> _editProfile() async {
+    if (widget.initialRole != 'student') {
+      await _editRoleProfile();
+      return;
+    }
     await _loadExamCatalog();
     if (!mounted) return;
     final name = TextEditingController(text: student);
