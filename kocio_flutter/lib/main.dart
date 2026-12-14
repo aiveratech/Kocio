@@ -150,9 +150,15 @@ List<Map<String, dynamic>> mergeTopicProgressRows(
 bool canUseIndependentStudentFallback({
   required bool membershipLookupSucceeded,
   required bool platformAdminLookupSucceeded,
+  required bool guardianLookupSucceeded,
+  required bool coachConsentLookupSucceeded,
   required bool hasProfile,
 }) =>
-    membershipLookupSucceeded && platformAdminLookupSucceeded && hasProfile;
+    membershipLookupSucceeded &&
+    platformAdminLookupSucceeded &&
+    guardianLookupSucceeded &&
+    coachConsentLookupSucceeded &&
+    hasProfile;
 
 List<String> resolveCoachInstitutionScope(
   List<String> membershipInstitutionIds,
@@ -497,6 +503,8 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
         List<Map<String, String>> recoveredWorkspaces = [];
         var membershipLookupSucceeded = false;
         var platformAdminLookupSucceeded = false;
+        var guardianLookupSucceeded = false;
+        var coachConsentLookupSucceeded = false;
         var recoveredPlatformAdminAccess = false;
         try {
           final fallbackAdmin = await Supabase.instance.client
@@ -542,6 +550,45 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
         } catch (_) {
           // Without authoritative membership data, do not infer a student role.
         }
+        try {
+          final guardianRows = await Supabase.instance.client
+              .from('guardian_student_consents')
+              .select('id')
+              .eq('parent_user_id', signedInUser.id)
+              .eq('status', 'active')
+              .limit(1);
+          guardianLookupSucceeded = true;
+          if ((guardianRows as List).isNotEmpty &&
+              !recoveredWorkspaces.any((workspace) => workspace['role'] == 'parent')) {
+            recoveredWorkspaces.add({
+              'role': 'parent',
+              'institutionId': '',
+              'institutionName': 'Bireysel Veli Hesabı',
+            });
+          }
+        } catch (_) {
+          // Do not infer a different account type when consent lookup fails.
+        }
+        try {
+          final coachRows = await Supabase.instance.client
+              .from('independent_coach_consents')
+              .select('id')
+              .eq('coach_user_id', signedInUser.id)
+              .eq('status', 'active')
+              .limit(1);
+          coachConsentLookupSucceeded = true;
+          if ((coachRows as List).isNotEmpty &&
+              !recoveredWorkspaces.any((workspace) =>
+                  workspace['role'] == 'coach' && workspace['institutionId'] == '')) {
+            recoveredWorkspaces.add({
+              'role': 'coach',
+              'institutionId': '',
+              'institutionName': 'Bireysel Koç Hesabı',
+            });
+          }
+        } catch (_) {
+          // Keep the session restricted until coach consent can be verified.
+        }
         var hasProfile = false;
         try {
           final fallbackProfile = await Supabase.instance.client
@@ -555,6 +602,8 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
             canUseIndependentStudentFallback(
               membershipLookupSucceeded: membershipLookupSucceeded,
               platformAdminLookupSucceeded: platformAdminLookupSucceeded,
+              guardianLookupSucceeded: guardianLookupSucceeded,
+              coachConsentLookupSucceeded: coachConsentLookupSucceeded,
               hasProfile: hasProfile,
             )) {
           recoveredWorkspaces.add({
