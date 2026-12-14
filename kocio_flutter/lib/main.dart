@@ -147,6 +147,12 @@ List<Map<String, dynamic>> mergeTopicProgressRows(
   return result;
 }
 
+bool canUseIndependentStudentFallback({
+  required bool membershipLookupSucceeded,
+  required bool hasProfile,
+}) =>
+    membershipLookupSucceeded && hasProfile;
+
 List<String> resolveCoachInstitutionScope(
   List<String> membershipInstitutionIds,
   String? requestedInstitutionId,
@@ -489,10 +495,37 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
         // the independent-student fallback. A secondary lookup (guardian/coach)
         // must never downgrade an institution administrator to a student.
         List<Map<String, String>> recoveredWorkspaces = [];
+        var membershipLookupSucceeded = false;
+        var recoveredPlatformAdminAccess = false;
+        try {
+          final fallbackAdmin = await Supabase.instance.client
+              .from('platform_admins')
+              .select('admin_role,status')
+              .eq('user_id', signedInUser.id)
+              .maybeSingle();
+          recoveredPlatformAdminAccess = hasActivePlatformAdminAccess(
+            fallbackAdmin == null
+                ? null
+                : Map<String, dynamic>.from(fallbackAdmin),
+          );
+        } catch (_) {
+          // Do not infer a platform role from a profile row.
+        }
+        if (recoveredPlatformAdminAccess) {
+          if (mounted) setState(() {
+            hasPlatformAdminAccess = true;
+            availableWorkspaces = [];
+            activeRole = null;
+            selectedInstitutionId = null;
+            resolving = false;
+          });
+          return;
+        }
         try {
           final retryRows = await Supabase.instance.client.from('memberships')
               .select('role,institution_id')
               .eq('user_id', signedInUser.id).eq('status', 'active');
+          membershipLookupSucceeded = true;
           const retryPriority = ['institution_admin', 'coach', 'parent', 'student'];
           final retryMemberships = List<Map<String, dynamic>>.from(retryRows)
               .where((row) => retryPriority.contains(row['role']?.toString()))
@@ -517,7 +550,11 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
         } catch (_) {
           // Fall through to a restricted, authenticated account state below.
         }
-        if (recoveredWorkspaces.isEmpty && hasProfile) {
+        if (recoveredWorkspaces.isEmpty &&
+            canUseIndependentStudentFallback(
+              membershipLookupSucceeded: membershipLookupSucceeded,
+              hasProfile: hasProfile,
+            )) {
           recoveredWorkspaces.add({
             'role': 'student',
             'institutionId': '',
