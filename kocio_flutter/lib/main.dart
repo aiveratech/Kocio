@@ -1310,10 +1310,18 @@ class _KocioLoginScreenState extends State<KocioLoginScreen> {
   final email = TextEditingController();
   final password = TextEditingController();
   final name = TextEditingController();
+  final inviteCode = TextEditingController();
   bool registering = false, busy = false, hidePassword = true;
   String? error, info;
   @override
-  void dispose() { email.dispose(); password.dispose(); name.dispose(); super.dispose(); }
+  void dispose() { email.dispose(); password.dispose(); name.dispose(); inviteCode.dispose(); super.dispose(); }
+
+  Future<void> _redeemPendingInvite(User user) async {
+    final pendingCode = user.userMetadata?['pending_invite_code']?.toString().trim() ?? '';
+    if (pendingCode.isEmpty) return;
+    await Supabase.instance.client.rpc('redeem_institution_invite', params: {'p_code': pendingCode});
+    await Supabase.instance.client.auth.updateUser(UserAttributes(data: {'pending_invite_code': null}));
+  }
 
   Future<void> submit() async {
     if (!supabaseConfigured) { setState(() => error = 'Hesap bağlantısı kullanılamıyor.'); return; }
@@ -1324,16 +1332,25 @@ class _KocioLoginScreenState extends State<KocioLoginScreen> {
     try {
       final auth = Supabase.instance.client.auth;
       if (registering) {
+        final code = inviteCode.text.trim().toUpperCase();
+        final metadata = <String, dynamic>{'display_name': name.text.trim()};
+        if (code.isNotEmpty) metadata['pending_invite_code'] = code;
         final result = await auth.signUp(email: email.text.trim(), password: password.text,
-          data: {'display_name': name.text.trim()},
+          data: metadata,
           emailRedirectTo: 'com.kocio.app://login-callback');
         if (result.session == null) {
-          setState(() => info = 'Kayıt isteğin alındı. E-posta doğrulamasından sonra giriş yap. Kurum hesabı için kurum daveti gerekir.');
+          setState(() => info = code.isEmpty
+            ? 'Kayıt isteğin alındı. E-posta doğrulamasından sonra giriş yap.'
+            : 'Kayıt isteğin alındı. E-postanı doğrula; giriş yaptığında davet kodun otomatik etkinleştirilecek.');
+        } else {
+          if (code.isNotEmpty && result.user != null) await _redeemPendingInvite(result.user!);
+          await widget.onAuthenticated?.call();
         }
       } else {
         final result = await auth.signInWithPassword(email: email.text.trim(), password: password.text);
         final user = result.user;
         if (user == null) throw const AuthException('Hesap bilgisi doğrulanamadı.');
+        await _redeemPendingInvite(user);
         final rows = await Supabase.instance.client.from('memberships')
             .select('role').eq('user_id', user.id).eq('status', 'active');
         final roles = (rows as List).map((row) => row['role']?.toString() ?? '').toSet();
@@ -1424,6 +1441,12 @@ class _KocioLoginScreenState extends State<KocioLoginScreen> {
                 const _LoginFieldLabel('E-POSTA'), const SizedBox(height: 7),
                 TextField(controller: email, keyboardType: TextInputType.emailAddress, autofillHints: const [AutofillHints.email], decoration: _loginInputDecoration('E-posta adresin', Icons.mail_outline)),
                 const SizedBox(height: 16),
+                if (registering) ...[
+                  const _LoginFieldLabel('KURUM DAVET KODU (İSTEĞE BAĞLI)'), const SizedBox(height: 7),
+                  TextField(controller: inviteCode, textCapitalization: TextCapitalization.characters,
+                    autocorrect: false, decoration: _loginInputDecoration('Kurumdan aldığın davet kodu', Icons.confirmation_number_outlined)),
+                  const SizedBox(height: 16),
+                ],
                 const _LoginFieldLabel('ŞİFRE'), const SizedBox(height: 7),
                 TextField(controller: password, obscureText: hidePassword,
                   autofillHints: [registering ? AutofillHints.newPassword : AutofillHints.password],
