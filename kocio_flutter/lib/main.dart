@@ -147,6 +147,20 @@ List<Map<String, dynamic>> mergeTopicProgressRows(
   return result;
 }
 
+bool isTerminalInviteRedemptionError(String message) {
+  final normalized = message.toLowerCase();
+  return normalized.contains('invalid invitation code') ||
+      normalized.contains('invitation code is invalid') ||
+      normalized.contains('expired') ||
+      normalized.contains('already used') ||
+      normalized.contains('already a member') ||
+      normalized.contains('bu davet yalnızca') ||
+      normalized.contains('geçersiz') ||
+      normalized.contains('süresi dol') ||
+      normalized.contains('zaten kullanılmış') ||
+      normalized.contains('zaten üyesi');
+}
+
 bool canUseIndependentStudentFallback({
   required bool membershipLookupSucceeded,
   required bool platformAdminLookupSucceeded,
@@ -1467,11 +1481,34 @@ class _KocioLoginScreenState extends State<KocioLoginScreen> {
   @override
   void dispose() { email.dispose(); password.dispose(); name.dispose(); inviteCode.dispose(); super.dispose(); }
 
-  Future<void> _redeemPendingInvite(User user) async {
-    final pendingCode = user.userMetadata?['pending_invite_code']?.toString().trim() ?? '';
-    if (pendingCode.isEmpty) return;
-    await Supabase.instance.client.rpc('redeem_institution_invite', params: {'p_code': pendingCode});
-    await Supabase.instance.client.auth.updateUser(UserAttributes(data: {'pending_invite_code': null}));
+  Future<String?> _redeemPendingInvite(User user) async {
+    final pendingCode =
+        user.userMetadata?['pending_invite_code']?.toString().trim() ?? '';
+    if (pendingCode.isEmpty) return null;
+    try {
+      await Supabase.instance.client.rpc(
+        'redeem_institution_invite',
+        params: {'p_code': pendingCode},
+      );
+      // Membership redemption is committed. Metadata cleanup is best-effort:
+      // if it fails, the next login will safely clear the already-used code.
+      try {
+        await Supabase.instance.client.auth.updateUser(
+          UserAttributes(data: {'pending_invite_code': null}),
+        );
+      } catch (_) {}
+      return null;
+    } on PostgrestException catch (e) {
+      if (!isTerminalInviteRedemptionError(e.message)) rethrow;
+      // An expired, invalid, email-mismatched or already-used code must not
+      // lock the user's account out of an otherwise valid login.
+      try {
+        await Supabase.instance.client.auth.updateUser(
+          UserAttributes(data: {'pending_invite_code': null}),
+        );
+      } catch (_) {}
+      return 'Davet kodu kullanılamadı: ${e.message} Hesabınla giriş yapmaya devam edebilirsin.';
+    }
   }
 
   Future<void> submit() async {
@@ -1494,14 +1531,22 @@ class _KocioLoginScreenState extends State<KocioLoginScreen> {
             ? 'Kayıt isteğin alındı. E-posta doğrulamasından sonra giriş yap.'
             : 'Kayıt isteğin alındı. E-postanı doğrula; giriş yaptığında davet kodun otomatik etkinleştirilecek.');
         } else {
-          if (code.isNotEmpty && result.user != null) await _redeemPendingInvite(result.user!);
+          if (code.isNotEmpty && result.user != null) {
+            final inviteWarning = await _redeemPendingInvite(result.user!);
+            if (inviteWarning != null && mounted) {
+              setState(() => info = inviteWarning);
+            }
+          }
           await widget.onAuthenticated?.call();
         }
       } else {
         final result = await auth.signInWithPassword(email: email.text.trim(), password: password.text);
         final user = result.user;
         if (user == null) throw const AuthException('Hesap bilgisi doğrulanamadı.');
-        await _redeemPendingInvite(user);
+        final inviteWarning = await _redeemPendingInvite(user);
+        if (inviteWarning != null && mounted) {
+          setState(() => info = inviteWarning);
+        }
         final rows = await Supabase.instance.client.from('memberships')
             .select('role').eq('user_id', user.id).eq('status', 'active');
         final roles = (rows as List).map((row) => row['role']?.toString() ?? '').toSet();
