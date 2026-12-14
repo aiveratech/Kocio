@@ -6,7 +6,7 @@ This directory contains the database schema and security migrations used by the 
 
 **Do not stop after `0001_initial_schema.sql` and `0002_security_hardening.sql`.** The Flutter application uses later schema objects and RPC functions for institution invitations, guardian consent, independent coaching, platform administration, and institution management.
 
-The repository currently contains 48 migration files (including the topic-progress reporting alignment, institution roster visibility, consented guardian profile visibility, and pending-membership invitation redemption fixes added on 2026-12-14). The connected KOCIO Supabase project reports 38 applied migration-history entries. Two applied entries are not represented as standalone files in this repository:
+The repository currently contains 48 migration files (including the topic-progress reporting alignment, institution roster visibility, consented guardian profile visibility, and pending-membership invitation redemption fixes added on 2026-12-14). The connected KOCIO Supabase project reports 45 applied migration-history entries. Two applied entries are not represented as standalone files in this repository:
 
 - `20261212121250_add_exam_structure_source_metadata`
 - `20261212204832_fix_guardian_student_report_query`
