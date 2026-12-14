@@ -4156,6 +4156,20 @@ class _StudentHomeState extends State<StudentHome> {
               Chip(avatar: const Icon(Icons.family_restroom, size: 16), label: Text('${institutionParents.length} veli')),
               Chip(avatar: const Icon(Icons.link, size: 16), label: Text('${institutionAssignments.length} aktif atama')),
             ]),
+            const SizedBox(height: 8),
+            Card(
+              margin: EdgeInsets.zero,
+              child: ExpansionTile(
+                leading: const Icon(Icons.groups_outlined, color: blue),
+                title: const Text('Kurum üyeleri', style: TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: Text('${institutionCoaches.length + institutionStudents.length + institutionParents.length} aktif üye'),
+                children: [
+                  _institutionMemberGroup('Öğrenciler', institutionStudents, Icons.school_outlined),
+                  _institutionMemberGroup('Koçlar', institutionCoaches, Icons.supervisor_account_outlined),
+                  _institutionMemberGroup('Veliler', institutionParents, Icons.family_restroom_outlined),
+                ],
+              ),
+            ),
             SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
               onPressed: _createInstitutionInvite,
               icon: const Icon(Icons.key_outlined),
