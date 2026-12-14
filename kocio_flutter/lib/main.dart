@@ -2025,6 +2025,20 @@ class _StudentHomeState extends State<StudentHome> {
         debugPrint('KOCIO profile load failed: $e');
       }
     }
+
+    // Restore account-owned learning records on every signed-in student device.
+    // Previously cloud data was restored only after a manual profile-sync action,
+    // so a fresh install could show an empty dashboard despite existing cloud data.
+    if (user != null && supabaseConfigured && widget.initialRole == 'student') {
+      try {
+        await _restoreCloudLearningData();
+        await _save();
+      } on PostgrestException catch (e) {
+        debugPrint('KOCIO learning data restore failed: ${e.message}');
+      } catch (e) {
+        debugPrint('KOCIO learning data restore failed: $e');
+      }
+    }
   }
   Future<void> _save() async {
     final p = await SharedPreferences.getInstance();
