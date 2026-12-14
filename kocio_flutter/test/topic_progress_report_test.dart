@@ -3,7 +3,7 @@ import 'package:kocio/main.dart';
 
 void main() {
   test('catalog progress replaces duplicate legacy topic rows', () {
-    final rows = _mergeTopicProgressRows(
+    final rows = mergeTopicProgressRows(
       [
         {
           'progress_percent': 72,
@@ -42,7 +42,7 @@ void main() {
   });
 
   test('100 percent catalog progress is marked completed', () {
-    final rows = _mergeTopicProgressRows(
+    final rows = mergeTopicProgressRows(
       [
         {
           'progress_percent': 100,
