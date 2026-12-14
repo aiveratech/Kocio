@@ -5435,33 +5435,51 @@ class _StudentHomeState extends State<StudentHome> {
   Future<void> _syncTopicsToCloud() async {
     final user = supabaseConfigured ? Supabase.instance.client.auth.currentUser : null;
     if (user == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önce KOCIO hesabına giriş yapmalısın.')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Önce KOCIO hesabına giriş yapmalısın.')),
+      );
       return;
     }
     if (topics.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Eşitlenecek konu ilerlemesi bulunmuyor.')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Eşitlenecek konu ilerlemesi bulunmuyor.')),
+      );
       return;
     }
     var saved = 0;
     var unmatched = 0;
-    for (final topic in topics) {
-      final topicId = await _resolveTopicId(topic);
-      if (topicId == null) { unmatched++; continue; }
-      await Supabase.instance.client.from('student_topic_progress').upsert({
-        'student_user_id': user.id,
-        'topic_id': topicId,
-        'progress_percent': topic.completed ? 100 : topic.percent,
-        'questions_solved': topic.questionsSolved,
-        'correct_count': topic.correctCount,
-        'wrong_count': topic.wrongCount,
-        'empty_count': topic.emptyCount,
-        'last_studied_at': topic.lastStudiedAt ?? DateTime.now().toUtc().toIso8601String(),
-      }, onConflict: 'student_user_id,topic_id');
-      saved++;
+    try {
+      for (final topic in topics) {
+        final topicId = await _resolveTopicId(topic);
+        if (topicId == null) {
+          unmatched++;
+          continue;
+        }
+        await Supabase.instance.client.from('student_topic_progress').upsert({
+          'student_user_id': user.id,
+          'topic_id': topicId,
+          'progress_percent': topic.completed ? 100 : topic.percent,
+          'questions_solved': topic.questionsSolved,
+          'correct_count': topic.correctCount,
+          'wrong_count': topic.wrongCount,
+          'empty_count': topic.emptyCount,
+          'last_studied_at': topic.lastStudiedAt ?? DateTime.now().toUtc().toIso8601String(),
+        }, onConflict: 'student_user_id,topic_id');
+        saved++;
+      }
+      await _save();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('${saved} konu buluta aktarıldı.${unmatched > 0 ? ' ${unmatched} konu katalogla eşleşmedi; yerel kaydı korundu.' : ''}'),
+      ));
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Konu eşitleme başarısız: ${e.message}')),
+      );
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Konu ilerlemesi eşitlenemedi. Yerel kayıtların korundu.')),
+      );
     }
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('${saved} konu buluta aktarıldı.${unmatched > 0 ? ' ${unmatched} konu katalogla eşleşmedi; yerel kaydı korundu.' : ''}'),
-    ));
   }
 
   Map<String, dynamic> _buildLocalBackup() => {
