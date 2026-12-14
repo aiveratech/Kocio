@@ -113,7 +113,7 @@ class KocioApp extends StatelessWidget {
   );
 }
 
-List<Map<String, dynamic>> _mergeTopicProgressRows(
+List<Map<String, dynamic>> mergeTopicProgressRows(
   List<dynamic> catalogRows,
   List<dynamic> legacyRows,
 ) {
@@ -3571,7 +3571,7 @@ class _StudentHomeState extends State<StudentHome> {
       if (mounted) Navigator.of(context, rootNavigator: true).pop();
       if (!mounted) return;
       final exams = List<Map<String, dynamic>>.from(examRows);
-      final topics = _mergeTopicProgressRows(topicRows, legacyTopicRows);
+      final topics = mergeTopicProgressRows(topicRows, legacyTopicRows);
       final tasks = List<Map<String, dynamic>>.from(taskRows);
       final weekPlans = List<Map<String, dynamic>>.from(weekPlanRows);
       final studentNotes = List<Map<String, dynamic>>.from(noteRows);
@@ -4067,7 +4067,7 @@ class _StudentHomeState extends State<StudentHome> {
           .eq('student_user_id', studentId)
           .order('percent', ascending: true)
           .limit(100);
-      final weakTopics = _mergeTopicProgressRows(topicRows, legacyTopicRows)
+      final weakTopics = mergeTopicProgressRows(topicRows, legacyTopicRows)
           .where((row) => row['completed'] != true)
           .take(3)
           .toList();
@@ -4139,7 +4139,7 @@ class _StudentHomeState extends State<StudentHome> {
       ]);
       if (!mounted) return;
       final examRows = List<Map<String, dynamic>>.from(results[0] as List);
-      final topicRows = _mergeTopicProgressRows(
+      final topicRows = mergeTopicProgressRows(
         results[1] as List,
         results[2] as List,
       ).take(5).toList();
