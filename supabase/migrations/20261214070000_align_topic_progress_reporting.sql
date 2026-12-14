@@ -7,7 +7,7 @@ create policy "Assigned coaches read student topic progress"
   on public.student_topic_progress
   for select
   to authenticated
-  using (public.is_assigned_coach(student_user_id));
+  using (public.is_assigned_coach_for_pair(student_user_id, (select auth.uid())));
 
 create or replace function public.get_consented_student_reports()
 returns jsonb
