@@ -113,6 +113,40 @@ class KocioApp extends StatelessWidget {
   );
 }
 
+List<Map<String, dynamic>> _mergeTopicProgressRows(
+  List<dynamic> catalogRows,
+  List<dynamic> legacyRows,
+) {
+  final merged = <String, Map<String, dynamic>>{};
+  for (final raw in catalogRows) {
+    final row = Map<String, dynamic>.from(raw as Map);
+    final topic = Map<String, dynamic>.from(row['exam_topics'] as Map);
+    final subject = Map<String, dynamic>.from(topic['exam_subjects'] as Map);
+    final percent = (row['progress_percent'] as num?)?.toInt() ?? 0;
+    final subjectName = (subject['name'] ?? 'Ders').toString();
+    final topicName = (topic['name'] ?? 'Konu').toString();
+    merged['$subjectName|$topicName'] = {
+      'subject': subjectName,
+      'topic': topicName,
+      'percent': percent,
+      'completed': percent >= 100,
+    };
+  }
+  // Keep older records visible when a topic has not yet been migrated to the
+  // national exam catalog. Catalog-backed progress always takes precedence.
+  for (final raw in legacyRows) {
+    final row = Map<String, dynamic>.from(raw as Map);
+    final subjectName = (row['subject'] ?? 'Ders').toString();
+    final topicName = (row['topic'] ?? 'Konu').toString();
+    merged.putIfAbsent('$subjectName|$topicName', () => row);
+  }
+  final result = merged.values.toList();
+  result.sort((a, b) =>
+      ((a['percent'] as num?)?.toInt() ?? 0)
+          .compareTo((b['percent'] as num?)?.toInt() ?? 0));
+  return result;
+}
+
 class StudyTask {
   StudyTask(this.title, this.subject, this.minutes, {this.done = false, String? id})
       : id = id ?? DateTime.now().microsecondsSinceEpoch.toString();
@@ -3516,15 +3550,28 @@ class _StudentHomeState extends State<StudentHome> {
     try {
       final client = Supabase.instance.client;
       final examRows = await client.from('exam_records').select('name,taken_at,correct,wrong,empty').eq('student_user_id', studentId).order('taken_at', ascending: false).limit(10);
-      final topicRows = await client.from('topic_progress').select('subject,topic,percent,completed').eq('student_user_id', studentId).order('percent', ascending: true).limit(30);
-      final taskRows = await client.from('study_tasks').select('id,title,subject,minutes,status,created_at').eq('student_user_id', studentId).eq('source', 'coach').order('created_at', ascending: false).limit(30);
+      final topicRows = await client.from('student_topic_progress')
+          .select('progress_percent,exam_topics!inner(name,exam_subjects!inner(name))')
+          .eq('student_user_id', studentId)
+          .order('progress_percent', ascending: true)
+          .limit(100);
+      final legacyTopicRows = await client.from('topic_progress')
+          .select('subject,topic,percent,completed')
+          .eq('student_user_id', studentId)
+          .order('percent', ascending: true)
+          .limit(100);
+      final taskRows = await client.from('study_tasks')
+          .select('id,title,subject,minutes,status,created_at,source')
+          .eq('student_user_id', studentId)
+          .order('created_at', ascending: false)
+          .limit(30);
       final weekPlanRows = await client.from('week_plan_entries').select('day,subject,task,minutes,done').eq('student_user_id', studentId);
       final noteRows = await client.from('student_notes').select('content,updated_at').eq('student_user_id', studentId).order('updated_at', ascending: false).limit(10);
       final focusRows = await client.from('focus_sessions').select('session_date,minutes').eq('student_user_id', studentId).order('session_date', ascending: false).limit(30);
       if (mounted) Navigator.of(context, rootNavigator: true).pop();
       if (!mounted) return;
       final exams = List<Map<String, dynamic>>.from(examRows);
-      final topics = List<Map<String, dynamic>>.from(topicRows);
+      final topics = _mergeTopicProgressRows(topicRows, legacyTopicRows);
       final tasks = List<Map<String, dynamic>>.from(taskRows);
       final weekPlans = List<Map<String, dynamic>>.from(weekPlanRows);
       final studentNotes = List<Map<String, dynamic>>.from(noteRows);
@@ -4009,8 +4056,21 @@ class _StudentHomeState extends State<StudentHome> {
     if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) return;
     try {
       final client = Supabase.instance.client;
-      final rows = await client.from('topic_progress').select('subject,topic,percent,completed').eq('student_user_id', studentRow['id'] as String).eq('completed', false).order('percent', ascending: true).limit(3);
-      final weakTopics = List<Map<String, dynamic>>.from(rows);
+      final studentId = studentRow['id'] as String;
+      final topicRows = await client.from('student_topic_progress')
+          .select('progress_percent,exam_topics!inner(name,exam_subjects!inner(name))')
+          .eq('student_user_id', studentId)
+          .order('progress_percent', ascending: true)
+          .limit(100);
+      final legacyTopicRows = await client.from('topic_progress')
+          .select('subject,topic,percent,completed')
+          .eq('student_user_id', studentId)
+          .order('percent', ascending: true)
+          .limit(100);
+      final weakTopics = _mergeTopicProgressRows(topicRows, legacyTopicRows)
+          .where((row) => row['completed'] != true)
+          .take(3)
+          .toList();
       if (!mounted) return;
       if (weakTopics.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Plan oluşturmak için öğrencinin eşitlenmiş, tamamlanmamış konu ilerlemesi bulunamadı.')));
@@ -4061,13 +4121,29 @@ class _StudentHomeState extends State<StudentHome> {
       final studentId = studentRow['id'] as String;
       final results = await Future.wait([
         client.from('exam_records').select('name,taken_at,correct,wrong,empty').eq('student_user_id', studentId).gte('taken_at', since).order('taken_at', ascending: false),
-        client.from('topic_progress').select('subject,topic,percent,completed').eq('student_user_id', studentId).order('percent', ascending: true).limit(5),
-        client.from('study_tasks').select('title,subject,minutes,status,created_at').eq('student_user_id', studentId).eq('source', 'coach').gte('created_at', since).order('created_at', ascending: false),
+        client.from('student_topic_progress')
+            .select('progress_percent,exam_topics!inner(name,exam_subjects!inner(name))')
+            .eq('student_user_id', studentId)
+            .order('progress_percent', ascending: true)
+            .limit(100),
+        client.from('topic_progress')
+            .select('subject,topic,percent,completed')
+            .eq('student_user_id', studentId)
+            .order('percent', ascending: true)
+            .limit(100),
+        client.from('study_tasks')
+            .select('title,subject,minutes,status,created_at,source')
+            .eq('student_user_id', studentId)
+            .gte('created_at', since)
+            .order('created_at', ascending: false),
       ]);
       if (!mounted) return;
       final examRows = List<Map<String, dynamic>>.from(results[0] as List);
-      final topicRows = List<Map<String, dynamic>>.from(results[1] as List);
-      final taskRows = List<Map<String, dynamic>>.from(results[2] as List);
+      final topicRows = _mergeTopicProgressRows(
+        results[1] as List,
+        results[2] as List,
+      ).take(5).toList();
+      final taskRows = List<Map<String, dynamic>>.from(results[3] as List);
       final doneTasks = taskRows.where((row) => row['status'] == 'completed').length;
       final totalMinutes = taskRows.fold<int>(0, (sum, row) => sum + ((row['minutes'] as num?)?.toInt() ?? 0));
       final doneMinutes = taskRows.where((row) => row['status'] == 'completed').fold<int>(0, (sum, row) => sum + ((row['minutes'] as num?)?.toInt() ?? 0));
@@ -4091,11 +4167,11 @@ class _StudentHomeState extends State<StudentHome> {
         if (topicRows.isEmpty) 'Konu ilerlemesi kaydı bulunmuyor.'
         else ...topicRows.map((row) => '- ${row["subject"] ?? "Ders"} / ${row["topic"] ?? "Konu"}: %${row["percent"] ?? 0}${row["completed"] == true ? " · Tamamlandı" : ""}'),
         '',
-        'SON 7 GÜNDE ATANAN KOÇ GÖREVLERİ',
+        'SON 7 GÜNDEKİ TÜM ÇALIŞMA GÖREVLERİ',
         'Tamamlanan: $doneTasks / ${taskRows.length}',
         'Tamamlanan süre: $doneMinutes / $totalMinutes dakika',
         if (taskRows.isEmpty) 'Bu hafta koç görevi kaydı bulunmuyor.'
-        else ...taskRows.map((row) => '- [${row["status"] == "completed" ? "TAMAMLANDI" : "BEKLİYOR"}] ${row["title"] ?? "Görev"} · ${row["subject"] ?? "Genel"} · ${row["minutes"] ?? 0} dk'),
+        else ...taskRows.map((row) => '- [${row["status"] == "completed" ? "TAMAMLANDI" : "BEKLİYOR"}] ${row["title"] ?? "Görev"} · ${row["subject"] ?? "Genel"} · ${row["minutes"] ?? 0} dk · ${row["source"] == "coach" ? "Koç görevi" : "Öğrenci görevi"}'),
         '',
         'Not: Rapor, Supabase üzerinde bulunan ve erişim izni olan öğrenci kayıtlarından oluşturulmuştur. Konu listesi en düşük ilerlemeli 5 kaydı gösterir.',
       ].join('\n');
