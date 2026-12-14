@@ -1539,28 +1539,17 @@ class _KocioLoginScreenState extends State<KocioLoginScreen> {
           await widget.onAuthenticated?.call();
         }
       } else {
-        final result = await auth.signInWithPassword(email: email.text.trim(), password: password.text);
-        final user = result.user;
-        if (user == null) throw const AuthException('Hesap bilgisi doğrulanamadı.');
-        final rows = await Supabase.instance.client.from('memberships')
-            .select('role').eq('user_id', user.id).eq('status', 'active');
-        final roles = (rows as List).map((row) => row['role']?.toString() ?? '').toSet();
-        final profile = await Supabase.instance.client.from('profiles')
-            .select('id').eq('id', user.id).maybeSingle();
-        final platformAdmin = await Supabase.instance.client.from('platform_admins')
-            .select('admin_role,status').eq('user_id', user.id).maybeSingle();
-        final hasPlatformAccess = hasActivePlatformAdminAccess(
-          platformAdmin == null ? null : Map<String, dynamic>.from(platformAdmin),
+        final result = await auth.signInWithPassword(
+          email: email.text.trim(),
+          password: password.text,
         );
-        if (roles.isEmpty && profile == null && !hasPlatformAccess) {
-          await auth.signOut();
-          if (mounted) setState(() => error = 'Bu hesap için aktif kurum üyeliği veya öğrenci profili bulunamadı. Kurum davetiyle hesabını etkinleştir.');
-        } else {
-          // Do not rely only on the asynchronous auth-state listener to leave
-          // the login screen. Resolve and route the freshly authenticated user
-          // immediately after sign-in succeeds.
-          await widget.onAuthenticated?.call();
+        if (result.user == null) {
+          throw const AuthException('Hesap bilgisi doğrulanamadı.');
         }
+        // The entry gate is the single authority for role and workspace
+        // resolution. A temporary RLS/network failure must not sign the user
+        // out or route them into a guessed role.
+        await widget.onAuthenticated?.call();
       }
     } on AuthException catch (e) {
       if (mounted) setState(() => error = e.message);
