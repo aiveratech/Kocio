@@ -6,7 +6,7 @@ This directory contains the database schema and security migrations used by the 
 
 **Do not stop after `0001_initial_schema.sql` and `0002_security_hardening.sql`.** The Flutter application uses later schema objects and RPC functions for institution invitations, guardian consent, independent coaching, platform administration, and institution management.
 
-The repository currently contains 47 migration files (including the topic-progress reporting alignment, institution roster visibility, consented guardian profile visibility, and pending-membership invitation redemption fixes added on 2026-12-14). The connected KOCIO Supabase project reports 38 applied migration-history entries. Two applied entries are not represented as standalone files in this repository:
+The repository currently contains 48 migration files (including the topic-progress reporting alignment, institution roster visibility, consented guardian profile visibility, and pending-membership invitation redemption fixes added on 2026-12-14). The connected KOCIO Supabase project reports 38 applied migration-history entries. Two applied entries are not represented as standalone files in this repository:
 
 - `20261212121250_add_exam_structure_source_metadata`
 - `20261212204832_fix_guardian_student_report_query`
@@ -43,9 +43,17 @@ The migration set includes:
 - Independent coach consent and student/report access workflows.
 - Catalog-backed topic progress in coach and guardian reports, with a legacy topic-progress fallback and assigned-coach read policy.
 
-## Latest institution profile migration\n\n`20261213082856_institution_profile_management.sql` adds institution contact and location fields, extends the platform institution-list RPC, and adds a platform-admin-only profile update RPC. The update is validated server-side and writes an audit event. It has been applied to the connected KOCIO project; verify the matching migration-history entry before deploying the branch to another environment.\n\n## Institution roster profile visibility
+## Latest institution profile migration
+
+`20261213082856_institution_profile_management.sql` adds institution contact and location fields, extends the platform institution-list RPC, and adds a platform-admin-only profile update RPC. The update is validated server-side and writes an audit event. It has been applied to the connected KOCIO project; verify the matching migration-history entry before deploying the branch to another environment.
+
+## Institution roster profile visibility
 
 `20261214071500_allow_institution_admin_profile_roster_read.sql` allows an active institution administrator to read profile rows for active members of that same institution. The policy is tenant-scoped through `is_active_member`; it does not grant cross-institution profile access. This fixes institution roster entries appearing without names when membership rows were visible but profile rows were blocked by RLS.
+
+## Auth user profile name fallback
+
+`20261214090000_ensure_auth_user_profiles.sql` updates the existing `on_auth_user_created` trigger function so every new account receives a non-empty profile display name, preferring signup metadata and falling back to the email local part. It also repairs only blank profile names for existing accounts. Existing non-empty names are preserved. The migration is committed to this branch but has **not** been applied to the connected database; reconcile the migration history described above before deployment.
 
 ## Consented guardian profile visibility
 
