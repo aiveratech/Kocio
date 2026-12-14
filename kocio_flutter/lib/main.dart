@@ -194,12 +194,14 @@ bool canUseIndependentStudentFallback({
   required bool platformAdminLookupSucceeded,
   required bool guardianLookupSucceeded,
   required bool coachConsentLookupSucceeded,
+  required bool hasPendingInviteCode,
   required bool hasProfile,
 }) =>
     membershipLookupSucceeded &&
     platformAdminLookupSucceeded &&
     guardianLookupSucceeded &&
     coachConsentLookupSucceeded &&
+    !hasPendingInviteCode &&
     hasProfile;
 
 List<String> resolveCoachInstitutionScope(
@@ -649,6 +651,7 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
               platformAdminLookupSucceeded: platformAdminLookupSucceeded,
               guardianLookupSucceeded: guardianLookupSucceeded,
               coachConsentLookupSucceeded: coachConsentLookupSucceeded,
+              hasPendingInviteCode: (signedInUser.userMetadata?['pending_invite_code']?.toString().trim().isNotEmpty ?? false),
               hasProfile: hasProfile,
             )) {
           recoveredWorkspaces.add({
