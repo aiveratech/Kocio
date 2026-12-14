@@ -4273,6 +4273,12 @@ class _StudentHomeState extends State<StudentHome> {
               label: const Text('Üye davet kodu oluştur'),
             )),
             const SizedBox(height: 8),
+            SizedBox(width: double.infinity, child: OutlinedButton.icon(
+              onPressed: _studentExcelLoading ? null : _addSingleInstitutionStudent,
+              icon: const Icon(Icons.person_add_alt_1),
+              label: const Text('Tek öğrenci ekle'),
+            )),
+            const SizedBox(height: 8),
             SizedBox(width: double.infinity, child: FilledButton.icon(
               onPressed: _studentExcelLoading ? null : _pickAndPreviewStudentExcel,
               icon: _studentExcelLoading
