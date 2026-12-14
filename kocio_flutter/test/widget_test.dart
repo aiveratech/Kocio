@@ -127,10 +127,11 @@ void main() {
     );
   });
 
-  test('independent student fallback requires successful membership lookup', () {
+  test('independent student fallback requires successful role lookups', () {
     expect(
       canUseIndependentStudentFallback(
         membershipLookupSucceeded: true,
+        platformAdminLookupSucceeded: true,
         hasProfile: true,
       ),
       isTrue,
@@ -138,6 +139,7 @@ void main() {
     expect(
       canUseIndependentStudentFallback(
         membershipLookupSucceeded: false,
+        platformAdminLookupSucceeded: true,
         hasProfile: true,
       ),
       isFalse,
@@ -145,6 +147,15 @@ void main() {
     expect(
       canUseIndependentStudentFallback(
         membershipLookupSucceeded: true,
+        platformAdminLookupSucceeded: false,
+        hasProfile: true,
+      ),
+      isFalse,
+    );
+    expect(
+      canUseIndependentStudentFallback(
+        membershipLookupSucceeded: true,
+        platformAdminLookupSucceeded: true,
         hasProfile: false,
       ),
       isFalse,
