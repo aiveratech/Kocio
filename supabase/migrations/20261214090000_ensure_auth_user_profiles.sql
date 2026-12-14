@@ -1,7 +1,10 @@
 -- Ensure every authenticated account has a profile row.
--- Institution rosters read public.profiles; accounts created through invite
--- redemption or older signup flows could otherwise appear as "unnamed".
-create or replace function public.handle_new_auth_user_profile()
+-- Institution rosters read public.profiles; older signup flows could otherwise
+-- create an active membership without a usable profile display name.
+--
+-- Replace the existing auth trigger function instead of adding a second
+-- trigger. The on_auth_user_created trigger is installed by migration 0002.
+create or replace function public.handle_new_auth_user()
 returns trigger
 language plpgsql
 security definer
@@ -28,12 +31,8 @@ begin
 end;
 $$;
 
-drop trigger if exists on_auth_user_created_profile on auth.users;
-create trigger on_auth_user_created_profile
-  after insert on auth.users
-  for each row execute function public.handle_new_auth_user_profile();
-
--- Repair accounts that were created before the profile trigger existed.
+-- Repair accounts that were created before the profile-name fallback existed.
+-- Existing non-empty profile names are deliberately preserved.
 insert into public.profiles (id, display_name)
 select
   u.id,
@@ -49,4 +48,4 @@ on conflict (id) do update
       updated_at = now()
   where btrim(coalesce(public.profiles.display_name, '')) = '';
 
-revoke all on function public.handle_new_auth_user_profile() from public, anon, authenticated;
+revoke all on function public.handle_new_auth_user() from public, anon, authenticated;
