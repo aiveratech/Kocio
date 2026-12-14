@@ -3646,13 +3646,13 @@ class _StudentHomeState extends State<StudentHome> {
                   subtitle: Text((row['session_date'] ?? '').toString()),
                 )),
                 const Divider(height: 24),
-                const Text('Koç görevleri', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
-                if (tasks.isEmpty) const Text('Henüz koç görevi atanmamış.') else ...tasks.map((row) => ListTile(
+                const Text('Koç ve öğrenci görevleri', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                if (tasks.isEmpty) const Text('Henüz çalışma görevi bulunmuyor.') else ...tasks.map((row) => ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(row['status'] == 'completed' ? Icons.check_circle : Icons.pending_actions, color: row['status'] == 'completed' ? Colors.green : blue),
                   title: Text(row['title'] as String? ?? 'Görev'),
-                  subtitle: Text('${row['subject'] ?? 'Genel'} • ${row['minutes'] ?? 0} dk'),
+                  subtitle: Text('${row['subject'] ?? 'Genel'} • ${row['minutes'] ?? 0} dk • ${row['source'] == 'coach' ? 'Koç görevi' : 'Öğrenci görevi'}'),
                   trailing: Wrap(
                     children: [
                       IconButton(
@@ -4170,7 +4170,7 @@ class _StudentHomeState extends State<StudentHome> {
         'SON 7 GÜNDEKİ TÜM ÇALIŞMA GÖREVLERİ',
         'Tamamlanan: $doneTasks / ${taskRows.length}',
         'Tamamlanan süre: $doneMinutes / $totalMinutes dakika',
-        if (taskRows.isEmpty) 'Bu hafta koç görevi kaydı bulunmuyor.'
+        if (taskRows.isEmpty) 'Bu hafta çalışma görevi kaydı bulunmuyor.'
         else ...taskRows.map((row) => '- [${row["status"] == "completed" ? "TAMAMLANDI" : "BEKLİYOR"}] ${row["title"] ?? "Görev"} · ${row["subject"] ?? "Genel"} · ${row["minutes"] ?? 0} dk · ${row["source"] == "coach" ? "Koç görevi" : "Öğrenci görevi"}'),
         '',
         'Not: Rapor, Supabase üzerinde bulunan ve erişim izni olan öğrenci kayıtlarından oluşturulmuştur. Konu listesi en düşük ilerlemeli 5 kaydı gösterir.',
