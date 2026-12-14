@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - flutter-mobile
+  pull_request:
+    branches:
+      - flutter-mobile
   workflow_dispatch:
 
 permissions:
