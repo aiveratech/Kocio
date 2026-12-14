@@ -90,4 +90,26 @@ void main() {
     );
     expect(find.text('Günlük çalışma hatırlatıcısı'), findsOneWidget);
   });
+  test('institution and consented parent reports are combined without duplicates', () {
+    final reports = mergeParentReportRows(
+      [
+        {'student_id': 'student-a', 'student_name': 'Ada'},
+        {'student_id': 'student-b', 'student_name': 'Bora'},
+      ],
+      [
+        {'student_id': 'student-b', 'student_name': 'Bora (consented)'},
+        {'student_id': 'student-c', 'student_name': 'Cem'},
+        {'student_id': '', 'student_name': 'Invalid'},
+      ],
+    );
+
+    expect(reports, hasLength(3));
+    expect(reports.map((row) => row['student_id']).toSet(),
+        {'student-a', 'student-b', 'student-c'});
+    expect(
+      reports.singleWhere((row) => row['student_id'] == 'student-b')['student_name'],
+      'Bora',
+    );
+  });
+
 }
