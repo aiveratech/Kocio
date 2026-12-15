@@ -90,6 +90,51 @@ void main() {
     );
     expect(find.text('Günlük çalışma hatırlatıcısı'), findsOneWidget);
   });
+  testWidgets('Koç hesabı koç paneliyle açılır', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: StudentHome(initialRole: 'coach')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('KOCIO KOÇ PANELİ'), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+  });
+
+  testWidgets('Kurum yöneticisi ayrı kurum yönetim ekranıyla açılır', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: StudentHome(initialRole: 'institution_admin')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kurum yönetim merkezi'), findsOneWidget);
+    expect(find.text('Kurum yöneticisi paneli'), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+  });
+
+  test('platform admin yetkisi yalnızca aktif izinli roller için geçerlidir', () {
+    expect(
+      hasActivePlatformAdminAccess({'status': 'active', 'admin_role': 'owner'}),
+      isTrue,
+    );
+    expect(
+      hasActivePlatformAdminAccess({'status': 'active', 'admin_role': 'super_admin'}),
+      isTrue,
+    );
+    expect(
+      hasActivePlatformAdminAccess({'status': 'active', 'admin_role': 'support'}),
+      isTrue,
+    );
+    expect(
+      hasActivePlatformAdminAccess({'status': 'suspended', 'admin_role': 'owner'}),
+      isFalse,
+    );
+    expect(
+      hasActivePlatformAdminAccess({'status': 'active', 'admin_role': 'student'}),
+      isFalse,
+    );
+    expect(hasActivePlatformAdminAccess(null), isFalse);
+  });
+
   testWidgets('Veli hesabı öğrenci çalışma alanından ayrıdır', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(home: StudentHome(initialRole: 'parent')),
