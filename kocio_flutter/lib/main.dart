@@ -3222,6 +3222,29 @@ class _StudentHomeState extends State<StudentHome> {
                 ...selectedCoaches.difference(initialCoaches).map((id) => {'class_id': classId, 'institution_id': institutionId, 'user_id': id, 'role': 'coach'}),
               ];
               if (additions.isNotEmpty) await client.from('institution_class_members').insert(additions);
+
+              // A class with exactly one student and one coach has an
+              // unambiguous coaching pair. Keep the class roster and the
+              // coach workspace in sync for this common one-to-one case.
+              // For larger classes, assignment remains explicit because
+              // pairing every student with every coach would be unsafe.
+              if (selectedStudents.length == 1 && selectedCoaches.length == 1) {
+                try {
+                  await client.from('coach_students').upsert({
+                    'institution_id': institutionId,
+                    'coach_user_id': selectedCoaches.single,
+                    'student_user_id': selectedStudents.single,
+                    'status': 'active',
+                    'ended_at': null,
+                  }, onConflict: 'institution_id,coach_user_id,student_user_id');
+                } on PostgrestException catch (error) {
+                  if (dialogContext.mounted) {
+                    ScaffoldMessenger.of(dialogContext).showSnackBar(
+                      SnackBar(content: Text('Sınıf kaydedildi; koç eşleştirmesi tamamlanamadı: ${error.message}')),
+                    );
+                  }
+                }
+              }
               if (dialogContext.mounted) Navigator.pop(dialogContext, true);
             } catch (error) {
               if (dialogContext.mounted) ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(content: Text('Sınıf üyeleri kaydedilemedi: $error')));
