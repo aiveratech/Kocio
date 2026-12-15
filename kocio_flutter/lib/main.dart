@@ -1899,7 +1899,6 @@ class _StudentHomeState extends State<StudentHome> {
   String _storageScope = 'guest';
   String _storageKey(String key) => 'kocio.$_storageScope.$key';
   int tab = 0;
-  bool _parentReportOpened = false;
   String student = 'Demo Öğrenci';
   String studentId = '';
   String institutionName = '';
@@ -2139,12 +2138,6 @@ class _StudentHomeState extends State<StudentHome> {
       final wp = p.getString(_storageKey('weekPlan'));
       if (wp != null) weekPlan = (jsonDecode(wp) as List).map((x) => WeekPlanEntry.fromJson(x)).toList();
       loaded = true;
-      if (widget.initialRole == 'parent' && !_parentReportOpened) {
-        _parentReportOpened = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _openParentReports();
-        });
-      }
     });
     // Persist generated IDs for legacy records once so they remain stable
     // across restarts and cannot create duplicate cloud rows on each sync.
