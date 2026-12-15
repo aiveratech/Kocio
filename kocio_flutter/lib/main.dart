@@ -2385,6 +2385,145 @@ class _StudentHomeState extends State<StudentHome> {
       const PopupMenuItem(value: 'profile', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.edit_outlined), title: Text('Profil ve hedefler'))),
       const PopupMenuItem(value: 'account', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.manage_accounts_outlined), title: Text('Hesap ve güvenlik'))),
     ];
+    if (widget.initialRole == 'parent') {
+      return Scaffold(
+        backgroundColor: const Color(0xFFF4F7FB),
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          foregroundColor: navy,
+          elevation: 0,
+          title: const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('KOCIO', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1, color: navy)),
+              Text('Veli çalışma alanı', style: TextStyle(fontSize: 11, color: Colors.blueGrey)),
+            ],
+          ),
+          actions: [
+            IconButton(
+              tooltip: 'Öğrenci raporlarını görüntüle',
+              onPressed: _openParentReports,
+              icon: const Icon(Icons.assessment_outlined),
+            ),
+            PopupMenuButton<String>(
+              tooltip: 'Veli hesabı',
+              icon: const Icon(Icons.account_circle_outlined),
+              onSelected: (value) {
+                if (value == 'guardian') _manageGuardianLink();
+                if (value == 'profile') _editProfile();
+                if (value == 'account') {
+                  showDialog<void>(
+                    context: context,
+                    builder: (_) => AccountAccessDialog(
+                      onAuthenticated: _syncProfileToCloud,
+                      onSignedOut: _handleSignedOut,
+                    ),
+                  );
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'guardian',
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.group_add_outlined),
+                    title: Text('Öğrenci davet kodu gir'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'profile',
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.edit_outlined),
+                    title: Text('Veli profili'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'account',
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.security_outlined),
+                    title: Text('Hesap ve güvenlik'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: loaded
+              ? ListView(
+                  padding: const EdgeInsets.all(18),
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(22),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(colors: [navy, blue]),
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      child: const Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.family_restroom_outlined, color: Colors.white, size: 34),
+                          SizedBox(height: 14),
+                          Text('VELİ PANELİ', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
+                          SizedBox(height: 6),
+                          Text(
+                            'Bağlı öğrencilerinin akademik gelişimini ve çalışma raporlarını takip et.',
+                            style: TextStyle(color: Colors.white70, height: 1.4),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(18),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(Icons.assessment_outlined, color: blue),
+                                SizedBox(width: 9),
+                                Expanded(child: Text('Öğrenci raporları', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: navy))),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            const Text('Deneme sonuçları, konu ilerlemesi, haftalık program ve odak çalışmalarını görüntüle.'),
+                            const SizedBox(height: 14),
+                            FilledButton.icon(
+                              onPressed: _openParentReports,
+                              icon: const Icon(Icons.visibility_outlined),
+                              label: const Text('Raporları görüntüle'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Card(
+                      child: ListTile(
+                        leading: const CircleAvatar(
+                          backgroundColor: Color(0xFFEAF2FF),
+                          child: Icon(Icons.group_add_outlined, color: blue),
+                        ),
+                        title: const Text('Öğrenci bağlantısı ekle', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                        subtitle: const Text('Öğrencinin paylaştığı veli davet kodunu kullan.'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: _manageGuardianLink,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Gizlilik: Yalnızca kurum eşleştirmesi veya öğrencinin aktif onayı bulunan öğrencilere ait raporlar gösterilir.',
+                      style: TextStyle(fontSize: 12, height: 1.4, color: Colors.blueGrey),
+                    ),
+                  ],
+                )
+              : const Center(child: CircularProgressIndicator()),
+        ),
+      );
+    }
     if (widget.initialRole == 'institution_admin') {
       return Scaffold(
         backgroundColor: const Color(0xFFF4F7FB),
