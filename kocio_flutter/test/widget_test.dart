@@ -144,6 +144,7 @@ void main() {
     expect(find.text('VELİ PANELİ'), findsOneWidget);
     expect(find.text('Öğrenci raporları'), findsOneWidget);
     expect(find.text('Raporları görüntüle'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('Ana sayfa'), findsNothing);
     expect(find.text('Planım'), findsNothing);
     expect(find.text('Denemeler'), findsNothing);
