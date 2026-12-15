@@ -90,6 +90,20 @@ void main() {
     );
     expect(find.text('Günlük çalışma hatırlatıcısı'), findsOneWidget);
   });
+  testWidgets('Veli hesabı öğrenci çalışma alanından ayrıdır', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: StudentHome(initialRole: 'parent')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('VELİ PANELİ'), findsOneWidget);
+    expect(find.text('Öğrenci raporları'), findsOneWidget);
+    expect(find.text('Raporları görüntüle'), findsOneWidget);
+    expect(find.text('Ana sayfa'), findsNothing);
+    expect(find.text('Planım'), findsNothing);
+    expect(find.text('Denemeler'), findsNothing);
+  });
+
   test('institution and consented parent reports are combined without duplicates', () {
     final reports = mergeParentReportRows(
       [
