@@ -3347,8 +3347,30 @@ class _StudentHomeState extends State<StudentHome> {
     final user = client.auth.currentUser;
     if (user == null) return;
     try {
+      // Institution assignments and independent consent links are different
+      // relationship types. Show both, but only allow students to revoke
+      // independent consent from this screen.
+      final institutionLinks = await client
+          .from('coach_students')
+          .select('id,coach_user_id,institution_id,assigned_at')
+          .eq('student_user_id', user.id)
+          .eq('status', 'active');
+      final institutionCoachIds = (institutionLinks as List)
+          .map((row) => row['coach_user_id'].toString())
+          .toSet()
+          .toList();
+      final institutionProfiles = institutionCoachIds.isEmpty
+          ? <dynamic>[]
+          : await client.from('profiles')
+              .select('id,display_name')
+              .inFilter('id', institutionCoachIds);
+      final institutionProfileMap = {
+        for (final row in institutionProfiles)
+          row['id'].toString(): row['display_name']?.toString() ?? 'Koç'
+      };
+
       final result = await client.rpc('get_independent_student_coaches');
-      final coaches = (result as List)
+      final independentCoaches = (result as List)
           .map((row) => Map<String, dynamic>.from(row as Map))
           .toList();
       if (!mounted) return;
@@ -3358,54 +3380,76 @@ class _StudentHomeState extends State<StudentHome> {
           title: const Text('Koç bağlantılarım'),
           content: SizedBox(
             width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Onay verdiğin bağımsız koçlar burada görünür. İstediğin koçun erişimini istediğin zaman iptal edebilirsin.'),
-                const SizedBox(height: 10),
-                if (coaches.isEmpty)
-                  const Text('Henüz bağlı bir koçun yok.', style: TextStyle(color: Colors.blueGrey)),
-                ...coaches.map((coach) {
-                  final coachId = coach['coach_id'].toString();
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const CircleAvatar(child: Icon(Icons.workspace_premium_outlined)),
-                    title: Text((coach['coach_name'] ?? 'Koç').toString()),
-                    trailing: IconButton(
-                      tooltip: 'Erişimi iptal et',
-                      icon: const Icon(Icons.link_off, color: Colors.redAccent),
-                      onPressed: () async {
-                        final confirmed = await showDialog<bool>(
-                          context: dialogContext,
-                          builder: (confirmContext) => AlertDialog(
-                            title: const Text('Koç erişimini iptal et?'),
-                            content: const Text('Bu koç artık çalışma bilgilerine erişemez. Daha sonra yeniden davet koduyla bağlanabilirsin.'),
-                            actions: [
-                              TextButton(onPressed: () => Navigator.pop(confirmContext, false), child: const Text('Vazgeç')),
-                              FilledButton(
-                                style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
-                                onPressed: () => Navigator.pop(confirmContext, true),
-                                child: const Text('Erişimi iptal et'),
-                              ),
-                            ],
-                          ),
-                        );
-                        if (confirmed != true) return;
-                        try {
-                          await client.rpc('revoke_independent_coach_consent', params: {'p_coach_user_id': coachId});
-                          if (!mounted) return;
-                          Navigator.pop(dialogContext);
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Koç erişimi iptal edildi.')));
-                          _showIndependentCoachConnections();
-                        } on PostgrestException catch (e) {
-                          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erişim iptal edilemedi: ${e.message}')));
-                        }
-                      },
-                    ),
-                  );
-                }),
-              ],
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (institutionLinks.isNotEmpty) ...[
+                    const Text('Kurum tarafından atanan koçlar',
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 6),
+                    ...institutionLinks.map((link) {
+                      final coachId = link['coach_user_id'].toString();
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const CircleAvatar(child: Icon(Icons.apartment_outlined)),
+                        title: Text(institutionProfileMap[coachId] ?? 'Koç'),
+                        subtitle: const Text('Kurum yöneticisi tarafından atandı'),
+                      );
+                    }),
+                    const Divider(),
+                  ],
+                  const Text('Bağımsız koç bağlantıları',
+                      style: TextStyle(fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 6),
+                  const Text('Onay verdiğin bağımsız koçlar burada görünür. İstediğin koçun erişimini iptal edebilirsin.'),
+                  const SizedBox(height: 8),
+                  if (independentCoaches.isEmpty)
+                    const Text('Henüz bağımsız koç bağlantın yok.',
+                        style: TextStyle(color: Colors.blueGrey)),
+                  ...independentCoaches.map((coach) {
+                    final coachId = coach['coach_id'].toString();
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const CircleAvatar(child: Icon(Icons.workspace_premium_outlined)),
+                      title: Text((coach['coach_name'] ?? 'Koç').toString()),
+                      subtitle: const Text('Bağımsız koç'),
+                      trailing: IconButton(
+                        tooltip: 'Erişimi iptal et',
+                        icon: const Icon(Icons.link_off, color: Colors.redAccent),
+                        onPressed: () async {
+                          final confirmed = await showDialog<bool>(
+                            context: dialogContext,
+                            builder: (confirmContext) => AlertDialog(
+                              title: const Text('Koç erişimini iptal et?'),
+                              content: const Text('Bu koç artık çalışma bilgilerine erişemez. Daha sonra yeniden davet koduyla bağlanabilirsin.'),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(confirmContext, false), child: const Text('Vazgeç')),
+                                FilledButton(
+                                  style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+                                  onPressed: () => Navigator.pop(confirmContext, true),
+                                  child: const Text('Erişimi iptal et'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (confirmed != true) return;
+                          try {
+                            await client.rpc('revoke_independent_coach_consent', params: {'p_coach_user_id': coachId});
+                            if (!mounted) return;
+                            Navigator.pop(dialogContext);
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Koç erişimi iptal edildi.')));
+                            _showIndependentCoachConnections();
+                          } on PostgrestException catch (e) {
+                            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erişim iptal edilemedi: ${e.message}')));
+                          }
+                        },
+                      ),
+                    );
+                  }),
+                ],
+              ),
             ),
           ),
           actions: [
