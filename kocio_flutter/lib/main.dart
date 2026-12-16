@@ -113,6 +113,126 @@ class KocioApp extends StatelessWidget {
   );
 }
 
+List<Map<String, dynamic>> mergeTopicProgressRows(
+  List<dynamic> catalogRows,
+  List<dynamic> legacyRows,
+) {
+  final merged = <String, Map<String, dynamic>>{};
+  for (final raw in catalogRows) {
+    final row = Map<String, dynamic>.from(raw as Map);
+    final topic = Map<String, dynamic>.from(row['exam_topics'] as Map);
+    final subject = Map<String, dynamic>.from(topic['exam_subjects'] as Map);
+    final percent = (row['progress_percent'] as num?)?.toInt() ?? 0;
+    final subjectName = (subject['name'] ?? 'Ders').toString();
+    final topicName = (topic['name'] ?? 'Konu').toString();
+    merged['$subjectName|$topicName'] = {
+      'subject': subjectName,
+      'topic': topicName,
+      'percent': percent,
+      'completed': percent >= 100,
+    };
+  }
+  // Keep older records visible when a topic has not yet been migrated to the
+  // national exam catalog. Catalog-backed progress always takes precedence.
+  for (final raw in legacyRows) {
+    final row = Map<String, dynamic>.from(raw as Map);
+    final subjectName = (row['subject'] ?? 'Ders').toString();
+    final topicName = (row['topic'] ?? 'Konu').toString();
+    merged.putIfAbsent('$subjectName|$topicName', () => row);
+  }
+  final result = merged.values.toList();
+  result.sort((a, b) =>
+      ((a['percent'] as num?)?.toInt() ?? 0)
+          .compareTo((b['percent'] as num?)?.toInt() ?? 0));
+  return result;
+}
+
+Future<String?> redeemPendingInstitutionInvite(User user) async {
+  final pendingCode =
+      user.userMetadata?['pending_invite_code']?.toString().trim() ?? '';
+  if (pendingCode.isEmpty) return null;
+  try {
+    await Supabase.instance.client.rpc(
+      'redeem_institution_invite',
+      params: {'p_code': pendingCode},
+    );
+    // Redemption is committed. Metadata cleanup is best-effort; if it fails,
+    // the next authenticated entry safely clears the already-used code.
+    try {
+      await Supabase.instance.client.auth.updateUser(
+        UserAttributes(data: {'pending_invite_code': null}),
+      );
+    } catch (_) {}
+    return null;
+  } on PostgrestException catch (e) {
+    if (!isTerminalInviteRedemptionError(e.message)) rethrow;
+    try {
+      await Supabase.instance.client.auth.updateUser(
+        UserAttributes(data: {'pending_invite_code': null}),
+      );
+    } catch (_) {}
+    return 'Davet kodu kullanılamadı: ${e.message}';
+  }
+}
+
+bool isTerminalInviteRedemptionError(String message) {
+  final normalized = message.toLowerCase();
+  return normalized.contains('invalid invitation code') ||
+      normalized.contains('invitation code is invalid') ||
+      normalized.contains('expired') ||
+      normalized.contains('already used') ||
+      normalized.contains('already a member') ||
+      normalized.contains('bu davet yalnızca') ||
+      normalized.contains('geçersiz') ||
+      normalized.contains('süresi dol') ||
+      normalized.contains('zaten kullanılmış') ||
+      normalized.contains('zaten üyesi');
+}
+
+bool canUseIndependentStudentFallback({
+  required bool membershipLookupSucceeded,
+  required bool platformAdminLookupSucceeded,
+  required bool guardianLookupSucceeded,
+  required bool coachConsentLookupSucceeded,
+  required bool hasPendingInviteCode,
+  required bool hasProfile,
+}) =>
+    membershipLookupSucceeded &&
+    platformAdminLookupSucceeded &&
+    guardianLookupSucceeded &&
+    coachConsentLookupSucceeded &&
+    !hasPendingInviteCode &&
+    hasProfile;
+
+List<String> resolveCoachInstitutionScope(
+  List<String> membershipInstitutionIds,
+  String? requestedInstitutionId,
+) {
+  if (requestedInstitutionId == null || requestedInstitutionId.isEmpty) {
+    return const [];
+  }
+  if (!membershipInstitutionIds.contains(requestedInstitutionId)) {
+    return const [];
+  }
+  return [requestedInstitutionId];
+}
+
+List<Map<String, dynamic>> mergeParentReportRows(
+  List<dynamic> institutionRows,
+  List<dynamic> consentedRows,
+) {
+  final merged = <String, Map<String, dynamic>>{};
+  for (final raw in [...institutionRows, ...consentedRows]) {
+    final report = Map<String, dynamic>.from(raw as Map);
+    final studentId = (report['student_id'] ?? '').toString();
+    if (studentId.isNotEmpty) {
+      // Prefer the institution report when the same student appears in both.
+      merged.putIfAbsent(studentId, () => report);
+    }
+  }
+  return merged.values.toList();
+}
+
 class StudyTask {
   StudyTask(this.title, this.subject, this.minutes, {this.done = false, String? id})
       : id = id ?? DateTime.now().microsecondsSinceEpoch.toString();
@@ -307,10 +427,19 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
   Future<void> _resolveSession() async {
     final user = supabaseConfigured ? Supabase.instance.client.auth.currentUser : null;
     if (user == null) {
-      if (mounted) setState(() { activeRole = null; hasPlatformAdminAccess = false; resolving = false; });
+      if (mounted) setState(() {
+        activeRole = null;
+        hasPlatformAdminAccess = false;
+        availableWorkspaces = [];
+        selectedInstitutionId = null;
+        resolving = false;
+      });
       return;
     }
     try {
+      // Redeem invites on every authenticated entry, including email-confirmation
+      // deep links that restore a session without reopening the login form.
+      await redeemPendingInstitutionInvite(user);
       // Platform-level authority is checked independently from institution memberships.
       final platformAdmin = await Supabase.instance.client
           .from('platform_admins')
@@ -414,10 +543,9 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
         resolving = false;
       });
     } catch (_) {
-      // Keep a valid authenticated session alive if an optional workspace lookup
-      // fails (for example, a policy/query issue in a secondary table). A profile
-      // is sufficient for the independent student workspace; never send a
-      // signed-in user back to the login form just because role discovery failed.
+      // Keep the authenticated session alive, but never guess a workspace when
+      // authoritative role lookups fail. In particular, a shared profile row
+      // alone must not downgrade an institution or platform admin to student.
       final signedInUser = supabaseConfigured
           ? Supabase.instance.client.auth.currentUser
           : null;
@@ -426,10 +554,41 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
         // the independent-student fallback. A secondary lookup (guardian/coach)
         // must never downgrade an institution administrator to a student.
         List<Map<String, String>> recoveredWorkspaces = [];
+        var membershipLookupSucceeded = false;
+        var platformAdminLookupSucceeded = false;
+        var guardianLookupSucceeded = false;
+        var coachConsentLookupSucceeded = false;
+        var recoveredPlatformAdminAccess = false;
+        try {
+          final fallbackAdmin = await Supabase.instance.client
+              .from('platform_admins')
+              .select('admin_role,status')
+              .eq('user_id', signedInUser.id)
+              .maybeSingle();
+          platformAdminLookupSucceeded = true;
+          recoveredPlatformAdminAccess = hasActivePlatformAdminAccess(
+            fallbackAdmin == null
+                ? null
+                : Map<String, dynamic>.from(fallbackAdmin),
+          );
+        } catch (_) {
+          // Do not infer a platform role from a profile row.
+        }
+        if (recoveredPlatformAdminAccess) {
+          if (mounted) setState(() {
+            hasPlatformAdminAccess = true;
+            availableWorkspaces = [];
+            activeRole = null;
+            selectedInstitutionId = null;
+            resolving = false;
+          });
+          return;
+        }
         try {
           final retryRows = await Supabase.instance.client.from('memberships')
               .select('role,institution_id')
               .eq('user_id', signedInUser.id).eq('status', 'active');
+          membershipLookupSucceeded = true;
           const retryPriority = ['institution_admin', 'coach', 'parent', 'student'];
           final retryMemberships = List<Map<String, dynamic>>.from(retryRows)
               .where((row) => retryPriority.contains(row['role']?.toString()))
@@ -442,8 +601,46 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
             'institutionName': 'Kurum',
           }).toList();
         } catch (_) {
-          // Continue to the restricted profile fallback only if membership
-          // discovery itself is unavailable.
+          // Without authoritative membership data, do not infer a student role.
+        }
+        try {
+          final guardianRows = await Supabase.instance.client
+              .from('guardian_student_consents')
+              .select('id')
+              .eq('parent_user_id', signedInUser.id)
+              .eq('status', 'active')
+              .limit(1);
+          guardianLookupSucceeded = true;
+          if ((guardianRows as List).isNotEmpty &&
+              !recoveredWorkspaces.any((workspace) => workspace['role'] == 'parent')) {
+            recoveredWorkspaces.add({
+              'role': 'parent',
+              'institutionId': '',
+              'institutionName': 'Bireysel Veli Hesabı',
+            });
+          }
+        } catch (_) {
+          // Do not infer a different account type when consent lookup fails.
+        }
+        try {
+          final coachRows = await Supabase.instance.client
+              .from('independent_coach_consents')
+              .select('id')
+              .eq('coach_user_id', signedInUser.id)
+              .eq('status', 'active')
+              .limit(1);
+          coachConsentLookupSucceeded = true;
+          if ((coachRows as List).isNotEmpty &&
+              !recoveredWorkspaces.any((workspace) =>
+                  workspace['role'] == 'coach' && workspace['institutionId'] == '')) {
+            recoveredWorkspaces.add({
+              'role': 'coach',
+              'institutionId': '',
+              'institutionName': 'Bireysel Koç Hesabı',
+            });
+          }
+        } catch (_) {
+          // Keep the session restricted until coach consent can be verified.
         }
         var hasProfile = false;
         try {
@@ -454,7 +651,15 @@ class _KocioEntryGateState extends State<KocioEntryGate> {
         } catch (_) {
           // Fall through to a restricted, authenticated account state below.
         }
-        if (recoveredWorkspaces.isEmpty && hasProfile) {
+        if (recoveredWorkspaces.isEmpty &&
+            canUseIndependentStudentFallback(
+              membershipLookupSucceeded: membershipLookupSucceeded,
+              platformAdminLookupSucceeded: platformAdminLookupSucceeded,
+              guardianLookupSucceeded: guardianLookupSucceeded,
+              coachConsentLookupSucceeded: coachConsentLookupSucceeded,
+              hasPendingInviteCode: (signedInUser.userMetadata?['pending_invite_code']?.toString().trim().isNotEmpty ?? false),
+              hasProfile: hasProfile,
+            )) {
           recoveredWorkspaces.add({
             'role': 'student',
             'institutionId': '',
@@ -1316,12 +1521,6 @@ class _KocioLoginScreenState extends State<KocioLoginScreen> {
   @override
   void dispose() { email.dispose(); password.dispose(); name.dispose(); inviteCode.dispose(); super.dispose(); }
 
-  Future<void> _redeemPendingInvite(User user) async {
-    final pendingCode = user.userMetadata?['pending_invite_code']?.toString().trim() ?? '';
-    if (pendingCode.isEmpty) return;
-    await Supabase.instance.client.rpc('redeem_institution_invite', params: {'p_code': pendingCode});
-    await Supabase.instance.client.auth.updateUser(UserAttributes(data: {'pending_invite_code': null}));
-  }
 
   Future<void> submit() async {
     if (!supabaseConfigured) { setState(() => error = 'Hesap bağlantısı kullanılamıyor.'); return; }
@@ -1343,39 +1542,28 @@ class _KocioLoginScreenState extends State<KocioLoginScreen> {
             ? 'Kayıt isteğin alındı. E-posta doğrulamasından sonra giriş yap.'
             : 'Kayıt isteğin alındı. E-postanı doğrula; giriş yaptığında davet kodun otomatik etkinleştirilecek.');
         } else {
-          if (code.isNotEmpty && result.user != null) await _redeemPendingInvite(result.user!);
           await widget.onAuthenticated?.call();
         }
       } else {
-        final result = await auth.signInWithPassword(email: email.text.trim(), password: password.text);
-        final user = result.user;
-        if (user == null) throw const AuthException('Hesap bilgisi doğrulanamadı.');
-        await _redeemPendingInvite(user);
-        final rows = await Supabase.instance.client.from('memberships')
-            .select('role').eq('user_id', user.id).eq('status', 'active');
-        final roles = (rows as List).map((row) => row['role']?.toString() ?? '').toSet();
-        final profile = await Supabase.instance.client.from('profiles')
-            .select('id').eq('id', user.id).maybeSingle();
-        final platformAdmin = await Supabase.instance.client.from('platform_admins')
-            .select('admin_role,status').eq('user_id', user.id).maybeSingle();
-        final hasPlatformAccess = hasActivePlatformAdminAccess(
-          platformAdmin == null ? null : Map<String, dynamic>.from(platformAdmin),
+        final result = await auth.signInWithPassword(
+          email: email.text.trim(),
+          password: password.text,
         );
-        if (roles.isEmpty && profile == null && !hasPlatformAccess) {
-          await auth.signOut();
-          if (mounted) setState(() => error = 'Bu hesap için aktif kurum üyeliği veya öğrenci profili bulunamadı. Kurum davetiyle hesabını etkinleştir.');
-        } else {
-          // Do not rely only on the asynchronous auth-state listener to leave
-          // the login screen. Resolve and route the freshly authenticated user
-          // immediately after sign-in succeeds.
-          await widget.onAuthenticated?.call();
+        if (result.user == null) {
+          throw const AuthException('Hesap bilgisi doğrulanamadı.');
         }
+        // The entry gate is the single authority for role and workspace
+        // resolution. A temporary RLS/network failure must not sign the user
+        // out or route them into a guessed role.
+        await widget.onAuthenticated?.call();
       }
     } on AuthException catch (e) {
       if (mounted) setState(() => error = e.message);
     } on PostgrestException catch (e) {
-      await Supabase.instance.client.auth.signOut();
-      if (mounted) setState(() => error = 'Rol doğrulaması yapılamadı: ' + e.message);
+      // A role/profile lookup failure is not an authentication failure.
+      // Keep the valid session so the entry gate can retry authoritative
+      // workspace resolution without forcing the user to sign in again.
+      if (mounted) setState(() => error = 'Hesabın açık kaldı ancak çalışma alanı doğrulanamadı. Tekrar deneyebilirsin. Ayrıntı: ' + e.message);
     } catch (_) {
       if (mounted) setState(() => error = 'İşlem tamamlanamadı. İnternet bağlantını kontrol et.');
     } finally { if (mounted) setState(() => busy = false); }
@@ -1620,6 +1808,24 @@ class _AccountAccessDialogState extends State<AccountAccessDialog> {
     );
   }
 }
+Widget _parentMetric(String label, String value) {
+  return Container(
+    constraints: const BoxConstraints(minWidth: 112),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    decoration: BoxDecoration(
+      color: const Color(0xFFF3F7FF),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: navy)),
+        Text(label, style: const TextStyle(fontSize: 11, color: Colors.blueGrey)),
+      ],
+    ),
+  );
+}
+
 String _formatCumulativeExamAnalysis(List<Map<String, dynamic>> exams) {
   final subjects = <String, Map<String, int>>{};
   final topicTotals = <String, Map<String, Map<String, int>>>{};
@@ -1711,7 +1917,6 @@ class _StudentHomeState extends State<StudentHome> {
   String _storageScope = 'guest';
   String _storageKey(String key) => 'kocio.$_storageScope.$key';
   int tab = 0;
-  bool _parentReportOpened = false;
   String student = 'Demo Öğrenci';
   String studentId = '';
   String institutionName = '';
@@ -1818,7 +2023,8 @@ class _StudentHomeState extends State<StudentHome> {
     dailyReminderEnabled = false;
     dailyReminderHour = 20;
     dailyReminderMinute = 0;
-    tab = 0;
+    // Keep role-specific landing page after account storage activation.
+    tab = (widget.initialRole == 'coach' || widget.initialRole == 'institution_admin') ? 7 : 0;
     focusRunning = false;
     focusSeconds = 25 * 60;
     cloudCoachStudents = [];
@@ -1950,12 +2156,6 @@ class _StudentHomeState extends State<StudentHome> {
       final wp = p.getString(_storageKey('weekPlan'));
       if (wp != null) weekPlan = (jsonDecode(wp) as List).map((x) => WeekPlanEntry.fromJson(x)).toList();
       loaded = true;
-      if (widget.initialRole == 'parent' && !_parentReportOpened) {
-        _parentReportOpened = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _openParentReports();
-        });
-      }
     });
     // Persist generated IDs for legacy records once so they remain stable
     // across restarts and cannot create duplicate cloud rows on each sync.
@@ -1989,6 +2189,20 @@ class _StudentHomeState extends State<StudentHome> {
         debugPrint('KOCIO profile load failed: ${e.message}');
       } catch (e) {
         debugPrint('KOCIO profile load failed: $e');
+      }
+    }
+
+    // Restore account-owned learning records on every signed-in student device.
+    // Previously cloud data was restored only after a manual profile-sync action,
+    // so a fresh install could show an empty dashboard despite existing cloud data.
+    if (user != null && supabaseConfigured && widget.initialRole == 'student') {
+      try {
+        await _restoreCloudLearningData();
+        await _save();
+      } on PostgrestException catch (e) {
+        debugPrint('KOCIO learning data restore failed: ${e.message}');
+      } catch (e) {
+        debugPrint('KOCIO learning data restore failed: $e');
       }
     }
   }
@@ -2182,6 +2396,168 @@ class _StudentHomeState extends State<StudentHome> {
       const PopupMenuItem(value: 'profile', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.edit_outlined), title: Text('Profil ve hedefler'))),
       const PopupMenuItem(value: 'account', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.manage_accounts_outlined), title: Text('Hesap ve güvenlik'))),
     ];
+    if (widget.initialRole == 'parent') {
+      return Scaffold(
+        backgroundColor: const Color(0xFFF4F7FB),
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          foregroundColor: navy,
+          elevation: 0,
+          title: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('KOCIO', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1, color: navy)),
+            Text('Veli çalışma alanı', style: TextStyle(fontSize: 11, color: Colors.blueGrey)),
+          ]),
+          actions: [
+            IconButton(
+              tooltip: 'Raporları yenile',
+              onPressed: () => setState(() {}),
+              icon: const Icon(Icons.refresh),
+            ),
+            PopupMenuButton<String>(
+              tooltip: 'Veli hesabı',
+              icon: const Icon(Icons.account_circle_outlined),
+              onSelected: (value) {
+                if (value == 'guardian') _manageGuardianLink();
+                if (value == 'profile') _editProfile();
+                if (value == 'account') showDialog<void>(context: context, builder: (_) => AccountAccessDialog(onAuthenticated: _syncProfileToCloud, onSignedOut: _handleSignedOut));
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'guardian', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.group_add_outlined), title: Text('Öğrenci davet kodu gir'))),
+                PopupMenuItem(value: 'profile', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.edit_outlined), title: Text('Veli profili'))),
+                PopupMenuItem(value: 'account', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.security_outlined), title: Text('Hesap ve güvenlik'))),
+              ],
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: loaded
+              ? FutureBuilder<List<Map<String, dynamic>>>(
+                  future: _loadParentDashboardReports(),
+                  builder: (context, snapshot) {
+                    final reports = snapshot.data ?? const <Map<String, dynamic>>[];
+                    return ListView(
+                      padding: const EdgeInsets.all(18),
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(22),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(colors: [navy, blue]),
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Icon(Icons.family_restroom_outlined, color: Colors.white, size: 34),
+                            SizedBox(height: 14),
+                            Text('VELİ GELİŞİM MERKEZİ', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
+                            SizedBox(height: 6),
+                            Text('Bağlı öğrencilerinin akademik gelişimini ve çalışma düzenini tek ekrandan takip et.', style: TextStyle(color: Colors.white70, height: 1.4)),
+                          ]),
+                        ),
+                        const SizedBox(height: 18),
+                        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                          const Text('Öğrencilerim', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: navy)),
+                          Text('${reports.length} öğrenci', style: const TextStyle(color: Colors.blueGrey, fontSize: 12)),
+                        ]),
+                        const SizedBox(height: 10),
+                        if (snapshot.connectionState == ConnectionState.waiting)
+                          const Center(child: Padding(padding: EdgeInsets.all(28), child: CircularProgressIndicator()))
+                        else if (snapshot.hasError)
+                          Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
+                            const Text('Öğrenci raporları yüklenemedi.', style: TextStyle(fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(onPressed: () => setState(() {}), icon: const Icon(Icons.refresh), label: const Text('Yeniden dene')),
+                          ])))
+                        else if (reports.isEmpty)
+                          Card(child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            const Icon(Icons.school_outlined, color: blue, size: 30),
+                            const SizedBox(height: 8),
+                            const Text('Henüz bağlı öğrenci yok', style: TextStyle(fontWeight: FontWeight.w900, color: navy, fontSize: 17)),
+                            const SizedBox(height: 5),
+                            const Text('Öğrencinin paylaştığı veli davet kodunu kullanarak bağlantı kurabilirsin.'),
+                            const SizedBox(height: 12),
+                            FilledButton.icon(onPressed: _manageGuardianLink, icon: const Icon(Icons.person_add_alt_1), label: const Text('Öğrenci bağlantısı ekle')),
+                          ])))
+                        else
+                          ...reports.map((report) {
+                            final exams = List<Map<String, dynamic>>.from((report['exams'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+                            final tasks = List<Map<String, dynamic>>.from((report['tasks'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+                            final focus = List<Map<String, dynamic>>.from((report['focus_sessions'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+                            final topics = List<Map<String, dynamic>>.from((report['topics'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+                            final weeks = List<Map<String, dynamic>>.from((report['week_plan'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+                            final totalFocus = focus.fold<int>(0, (sum, row) => sum + ((row['minutes'] as num?)?.toInt() ?? 0));
+                            final completed = tasks.where((row) => row['status']?.toString() == 'completed').length;
+                            final weeklyStart = DateTime.now().subtract(const Duration(days: 6));
+                            final weeklyMinutes = focus.where((row) {
+                              final date = DateTime.tryParse((row['session_date'] ?? '').toString());
+                              return date != null && !date.isBefore(DateTime(weeklyStart.year, weeklyStart.month, weeklyStart.day));
+                            }).fold<int>(0, (sum, row) => sum + ((row['minutes'] as num?)?.toInt() ?? 0));
+                            final goal = (report['exam_goal'] ?? '').toString().trim();
+                            return Card(
+                              margin: const EdgeInsets.only(bottom: 14),
+                              clipBehavior: Clip.antiAlias,
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  Row(children: [
+                                    const CircleAvatar(backgroundColor: Color(0xFFEAF2FF), child: Icon(Icons.school_outlined, color: blue)),
+                                    const SizedBox(width: 11),
+                                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                      Text((report['student_name'] ?? 'Öğrenci').toString(), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: navy)),
+                                      Text(goal.isEmpty ? 'Hedef: Belirtilmedi' : 'Hedef: $goal', style: const TextStyle(fontSize: 12, color: Colors.blueGrey)),
+                                    ])),
+                                    const Icon(Icons.verified_user_outlined, color: blue),
+                                  ]),
+                                  const SizedBox(height: 14),
+                                  GridView.count(
+                                    crossAxisCount: 2,
+                                    shrinkWrap: true,
+                                    physics: const NeverScrollableScrollPhysics(),
+                                    mainAxisSpacing: 8,
+                                    crossAxisSpacing: 8,
+                                    childAspectRatio: 2.35,
+                                    children: [
+                                      _parentMetric('Deneme', '${exams.length}'),
+                                      _parentMetric('Haftalık odak', '${(weeklyMinutes / 60).toStringAsFixed(1)} sa'),
+                                      _parentMetric('Görev', '$completed / ${tasks.length}'),
+                                      _parentMetric('Toplam odak', '${(totalFocus / 60).toStringAsFixed(1)} sa'),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  ExpansionTile(
+                                    tilePadding: EdgeInsets.zero,
+                                    childrenPadding: const EdgeInsets.only(bottom: 8),
+                                    title: const Text('Akademik gelişim raporu', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                                    subtitle: const Text('Deneme, konu, program ve çalışma kayıtları'),
+                                    children: [
+                                      ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.bar_chart, color: blue), title: const Text('Deneme ve net analizleri'), subtitle: Text(exams.isEmpty ? 'Henüz deneme kaydı yok.' : exams.take(5).map(_formatExamReport).join('\\n\\n'))),
+                                      ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.menu_book_outlined, color: blue), title: const Text('Konu ilerlemesi'), subtitle: Text(topics.isEmpty ? 'Henüz konu kaydı yok.' : topics.take(12).map((e) => '${e['subject']}: ${e['topic']} · %${e['percent'] ?? 0}').join('\\n'))),
+                                      ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.task_alt, color: blue), title: const Text('Çalışma görevleri'), subtitle: Text(tasks.isEmpty ? 'Görev kaydı yok.' : tasks.take(10).map((e) => '${e['title']} · ${e['subject']} · ${e['minutes']} dk').join('\\n'))),
+                                      ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.calendar_month, color: blue), title: const Text('Haftalık program'), subtitle: Text(weeks.isEmpty ? 'Program kaydı yok.' : weeks.take(10).map((e) => '${e['day']} · ${e['subject']} · ${e['task']}').join('\\n'))),
+                                      ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.timer_outlined, color: blue), title: const Text('Odak çalışmaları'), subtitle: Text(focus.isEmpty ? 'Henüz odak kaydı yok.' : '${focus.length} oturum · toplam $totalFocus dakika')),
+                                    ],
+                                  ),
+                                ]),
+                              ),
+                            );
+                          }),
+                        Card(
+                          child: ListTile(
+                            leading: const CircleAvatar(backgroundColor: Color(0xFFEAF2FF), child: Icon(Icons.person_add_alt_1, color: blue)),
+                            title: const Text('Öğrenci bağlantısı ekle', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                            subtitle: const Text('Öğrencinin paylaştığı veli davet kodunu kullan.'),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: _manageGuardianLink,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text('Gizlilik: Yalnızca kurum eşleştirmesi veya öğrencinin aktif onayı bulunan öğrencilerin raporları gösterilir.', style: TextStyle(fontSize: 12, height: 1.4, color: Colors.blueGrey)),
+                      ],
+                    );
+                  },
+                )
+              : const Center(child: CircularProgressIndicator()),
+        ),
+      );
+    }
     if (widget.initialRole == 'institution_admin') {
       return Scaffold(
         backgroundColor: const Color(0xFFF4F7FB),
@@ -2209,7 +2585,7 @@ class _StudentHomeState extends State<StudentHome> {
             ),
           ],
         ),
-        body: SafeArea(child: loaded ? _coachPreview() : const Center(child: CircularProgressIndicator())),
+        body: SafeArea(child: loaded ? _institutionAdminPreview() : const Center(child: CircularProgressIndicator())),
       );
     }
     return Scaffold(
@@ -2217,7 +2593,14 @@ class _StudentHomeState extends State<StudentHome> {
         title: Row(children: [
           Container(width: 42, height: 42, decoration: BoxDecoration(color: navy, borderRadius: BorderRadius.circular(14)), child: const Center(child: Text('K', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)))),
           const SizedBox(width: 12),
-          const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('KOCIO', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1, color: navy)), Text('Öğrenci çalışma merkezi', style: TextStyle(fontSize: 11, color: Colors.blueGrey))]),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('KOCIO', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1, color: navy)), Text(
+            widget.initialRole == 'coach'
+                ? 'Koç çalışma alanı'
+                : widget.initialRole == 'parent'
+                    ? 'Veli paneli'
+                    : 'Öğrenci çalışma merkezi',
+            style: const TextStyle(fontSize: 11, color: Colors.blueGrey),
+          )]),
         ]),
         actions: [
           PopupMenuButton<String>(
@@ -2251,7 +2634,7 @@ class _StudentHomeState extends State<StudentHome> {
         ],
       ),
       body: SafeArea(child: loaded ? pages[tab] : const Center(child: CircularProgressIndicator())),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: widget.initialRole == 'coach' ? null : NavigationBar(
         selectedIndex: tab < 4 ? tab : 4,
         onDestinationSelected: (v) { if (v < 4) { setState(() => tab = v); } else { _openMore(); } },
         destinations: const [
@@ -2338,12 +2721,12 @@ class _StudentHomeState extends State<StudentHome> {
       final institutionIds = (membership as List)
           .map((row) => row['institution_id'] as String).toSet().toList();
       final requestedInstitutionId = widget.initialInstitutionId;
-      final scopedInstitutionIds = requestedInstitutionId != null &&
-              institutionIds.contains(requestedInstitutionId)
-          ? [requestedInstitutionId]
-          : institutionIds;
-      final independentWorkspace = widget.initialInstitutionId == null ||
-          widget.initialInstitutionId!.isEmpty;
+      final scopedInstitutionIds = resolveCoachInstitutionScope(
+        institutionIds,
+        requestedInstitutionId,
+      );
+      final independentWorkspace = requestedInstitutionId == null ||
+          requestedInstitutionId.isEmpty;
       final independentRows = independentWorkspace
           ? await client.rpc('get_independent_coach_students')
           : <dynamic>[];
@@ -2479,6 +2862,14 @@ class _StudentHomeState extends State<StudentHome> {
           : institutionIds.first;
       final institutionRows = await client.from('institutions')
           .select('id,name').eq('id', institutionId).limit(1);
+      // Publish the authorized institution context before optional roster
+      // profile reads. A missing profile SELECT policy must not block invites.
+      if (mounted) setState(() {
+        adminInstitutionId = institutionId;
+        adminInstitutionName = (institutionRows as List).isEmpty
+            ? 'Kurum'
+            : institutionRows.first['name'] as String;
+      });
       final memberRows = await client.from('memberships')
           .select('user_id,role,status')
           .eq('institution_id', institutionId)
@@ -2491,9 +2882,18 @@ class _StudentHomeState extends State<StudentHome> {
       final parentIds = members.where((row) => row['role'] == 'parent')
           .map((row) => row['user_id'] as String).toSet().toList();
       final profileIds = {...coachIds, ...studentIds, ...parentIds}.toList();
-      final profiles = profileIds.isEmpty ? <dynamic>[] : await client
-          .from('profiles').select('id,display_name,exam_goal,target_note')
-          .inFilter('id', profileIds);
+      List<dynamic> profiles = [];
+      if (profileIds.isNotEmpty) {
+        try {
+          profiles = await client.from('profiles')
+              .select('id,display_name,exam_goal,target_note')
+              .inFilter('id', profileIds);
+        } on PostgrestException catch (e) {
+          // Profile roster visibility is being reconciled at the database
+          // layer. Keep institution administration and invitations usable.
+          debugPrint('KOCIO institution roster profile read unavailable: ${e.message}');
+        }
+      }
       final profileMap = {for (final row in profiles) row['id'] as String: Map<String, dynamic>.from(row)};
       final coaches = coachIds.map((id) => profileMap[id] ?? {'id': id, 'display_name': 'İsimsiz koç'}).toList();
       final students = studentIds.map((id) => profileMap[id] ?? {'id': id, 'display_name': 'İsimsiz öğrenci'}).toList();
@@ -2863,6 +3263,29 @@ class _StudentHomeState extends State<StudentHome> {
                 ...selectedCoaches.difference(initialCoaches).map((id) => {'class_id': classId, 'institution_id': institutionId, 'user_id': id, 'role': 'coach'}),
               ];
               if (additions.isNotEmpty) await client.from('institution_class_members').insert(additions);
+
+              // A class with exactly one student and one coach has an
+              // unambiguous coaching pair. Keep the class roster and the
+              // coach workspace in sync for this common one-to-one case.
+              // For larger classes, assignment remains explicit because
+              // pairing every student with every coach would be unsafe.
+              if (selectedStudents.length == 1 && selectedCoaches.length == 1) {
+                try {
+                  await client.from('coach_students').upsert({
+                    'institution_id': institutionId,
+                    'coach_user_id': selectedCoaches.single,
+                    'student_user_id': selectedStudents.single,
+                    'status': 'active',
+                    'ended_at': null,
+                  }, onConflict: 'institution_id,coach_user_id,student_user_id');
+                } on PostgrestException catch (error) {
+                  if (dialogContext.mounted) {
+                    ScaffoldMessenger.of(dialogContext).showSnackBar(
+                      SnackBar(content: Text('Sınıf kaydedildi; koç eşleştirmesi tamamlanamadı: ${error.message}')),
+                    );
+                  }
+                }
+              }
               if (dialogContext.mounted) Navigator.pop(dialogContext, true);
             } catch (error) {
               if (dialogContext.mounted) ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(content: Text('Sınıf üyeleri kaydedilemedi: $error')));
@@ -2873,66 +3296,6 @@ class _StudentHomeState extends State<StudentHome> {
     );
     if (saved == true && mounted) await _loadInstitutionAdminData();
   }
-
-  Future<void> _createInstitutionInvite() async {
-    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önce kurum yöneticisi hesabıyla giriş yapmalısın.')));
-      return;
-    }
-    String role = 'student';
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(builder: (dialogContext, refresh) => AlertDialog(
-        title: const Text('Kurum davet kodu oluştur'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('Kod 7 gün geçerlidir ve yalnızca bir kişi tarafından kullanılabilir.'),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            value: role,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Üye türü'),
-            items: const [
-              DropdownMenuItem(value: 'student', child: Text('Öğrenci')),
-              DropdownMenuItem(value: 'coach', child: Text('Koç')),
-              DropdownMenuItem(value: 'parent', child: Text('Veli')),
-            ],
-            onChanged: (value) => refresh(() => role = value ?? 'student'),
-          ),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç')),
-          FilledButton(onPressed: () async {
-            try {
-              if (adminInstitutionId == null) throw Exception('Önce kurum verilerini yükle.');
-              final code = await Supabase.instance.client.rpc('create_institution_invite_for_workspace', params: {'p_institution_id': adminInstitutionId, 'p_role': role});
-              if (!dialogContext.mounted) return;
-              Navigator.pop(dialogContext);
-              await _loadInstitutionAdminData();
-              await showDialog<void>(context: context, builder: (codeContext) => AlertDialog(
-                title: const Text('Davet kodun hazır'),
-                content: Column(mainAxisSize: MainAxisSize.min, children: [
-                  SelectableText(code.toString(), textAlign: TextAlign.center, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, letterSpacing: 2, color: navy)),
-                  const SizedBox(height: 10),
-                  const Text('Bu kodu ilgili kişiye gönder. Kod 7 gün sonra sona erer ve tek kullanımlıktır.'),
-                ]),
-                actions: [
-                  TextButton(onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: code.toString()));
-                    if (codeContext.mounted) Navigator.pop(codeContext);
-                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Davet kodu kopyalandı.')));
-                  }, child: const Text('Kodu kopyala')),
-                  TextButton(onPressed: () => Navigator.pop(codeContext), child: const Text('Kapat')),
-                ],
-              ));
-            } on PostgrestException catch (e) {
-              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Davet kodu oluşturulamadı: ${e.message}')));
-            }
-          }, child: const Text('Kod oluştur')),
-        ],
-      )),
-    );
-  }
-
 
   Future<void> _revokeInstitutionInvite(Map<String, dynamic> invite) async {
     final institutionId = adminInstitutionId;
@@ -3025,8 +3388,30 @@ class _StudentHomeState extends State<StudentHome> {
     final user = client.auth.currentUser;
     if (user == null) return;
     try {
+      // Institution assignments and independent consent links are different
+      // relationship types. Show both, but only allow students to revoke
+      // independent consent from this screen.
+      final institutionLinks = await client
+          .from('coach_students')
+          .select('id,coach_user_id,institution_id,assigned_at')
+          .eq('student_user_id', user.id)
+          .eq('status', 'active');
+      final institutionCoachIds = (institutionLinks as List)
+          .map((row) => row['coach_user_id'].toString())
+          .toSet()
+          .toList();
+      final institutionProfiles = institutionCoachIds.isEmpty
+          ? <dynamic>[]
+          : await client.from('profiles')
+              .select('id,display_name')
+              .inFilter('id', institutionCoachIds);
+      final institutionProfileMap = {
+        for (final row in institutionProfiles)
+          row['id'].toString(): row['display_name']?.toString() ?? 'Koç'
+      };
+
       final result = await client.rpc('get_independent_student_coaches');
-      final coaches = (result as List)
+      final independentCoaches = (result as List)
           .map((row) => Map<String, dynamic>.from(row as Map))
           .toList();
       if (!mounted) return;
@@ -3036,54 +3421,76 @@ class _StudentHomeState extends State<StudentHome> {
           title: const Text('Koç bağlantılarım'),
           content: SizedBox(
             width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Onay verdiğin bağımsız koçlar burada görünür. İstediğin koçun erişimini istediğin zaman iptal edebilirsin.'),
-                const SizedBox(height: 10),
-                if (coaches.isEmpty)
-                  const Text('Henüz bağlı bir koçun yok.', style: TextStyle(color: Colors.blueGrey)),
-                ...coaches.map((coach) {
-                  final coachId = coach['coach_id'].toString();
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const CircleAvatar(child: Icon(Icons.workspace_premium_outlined)),
-                    title: Text((coach['coach_name'] ?? 'Koç').toString()),
-                    trailing: IconButton(
-                      tooltip: 'Erişimi iptal et',
-                      icon: const Icon(Icons.link_off, color: Colors.redAccent),
-                      onPressed: () async {
-                        final confirmed = await showDialog<bool>(
-                          context: dialogContext,
-                          builder: (confirmContext) => AlertDialog(
-                            title: const Text('Koç erişimini iptal et?'),
-                            content: const Text('Bu koç artık çalışma bilgilerine erişemez. Daha sonra yeniden davet koduyla bağlanabilirsin.'),
-                            actions: [
-                              TextButton(onPressed: () => Navigator.pop(confirmContext, false), child: const Text('Vazgeç')),
-                              FilledButton(
-                                style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
-                                onPressed: () => Navigator.pop(confirmContext, true),
-                                child: const Text('Erişimi iptal et'),
-                              ),
-                            ],
-                          ),
-                        );
-                        if (confirmed != true) return;
-                        try {
-                          await client.rpc('revoke_independent_coach_consent', params: {'p_coach_user_id': coachId});
-                          if (!mounted) return;
-                          Navigator.pop(dialogContext);
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Koç erişimi iptal edildi.')));
-                          _showIndependentCoachConnections();
-                        } on PostgrestException catch (e) {
-                          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erişim iptal edilemedi: ${e.message}')));
-                        }
-                      },
-                    ),
-                  );
-                }),
-              ],
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (institutionLinks.isNotEmpty) ...[
+                    const Text('Kurum tarafından atanan koçlar',
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 6),
+                    ...institutionLinks.map((link) {
+                      final coachId = link['coach_user_id'].toString();
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const CircleAvatar(child: Icon(Icons.apartment_outlined)),
+                        title: Text(institutionProfileMap[coachId] ?? 'Koç'),
+                        subtitle: const Text('Kurum yöneticisi tarafından atandı'),
+                      );
+                    }),
+                    const Divider(),
+                  ],
+                  const Text('Bağımsız koç bağlantıları',
+                      style: TextStyle(fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 6),
+                  const Text('Onay verdiğin bağımsız koçlar burada görünür. İstediğin koçun erişimini iptal edebilirsin.'),
+                  const SizedBox(height: 8),
+                  if (independentCoaches.isEmpty)
+                    const Text('Henüz bağımsız koç bağlantın yok.',
+                        style: TextStyle(color: Colors.blueGrey)),
+                  ...independentCoaches.map((coach) {
+                    final coachId = coach['coach_id'].toString();
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const CircleAvatar(child: Icon(Icons.workspace_premium_outlined)),
+                      title: Text((coach['coach_name'] ?? 'Koç').toString()),
+                      subtitle: const Text('Bağımsız koç'),
+                      trailing: IconButton(
+                        tooltip: 'Erişimi iptal et',
+                        icon: const Icon(Icons.link_off, color: Colors.redAccent),
+                        onPressed: () async {
+                          final confirmed = await showDialog<bool>(
+                            context: dialogContext,
+                            builder: (confirmContext) => AlertDialog(
+                              title: const Text('Koç erişimini iptal et?'),
+                              content: const Text('Bu koç artık çalışma bilgilerine erişemez. Daha sonra yeniden davet koduyla bağlanabilirsin.'),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(confirmContext, false), child: const Text('Vazgeç')),
+                                FilledButton(
+                                  style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+                                  onPressed: () => Navigator.pop(confirmContext, true),
+                                  child: const Text('Erişimi iptal et'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (confirmed != true) return;
+                          try {
+                            await client.rpc('revoke_independent_coach_consent', params: {'p_coach_user_id': coachId});
+                            if (!mounted) return;
+                            Navigator.pop(dialogContext);
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Koç erişimi iptal edildi.')));
+                            _showIndependentCoachConnections();
+                          } on PostgrestException catch (e) {
+                            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erişim iptal edilemedi: ${e.message}')));
+                          }
+                        },
+                      ),
+                    );
+                  }),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -3173,14 +3580,30 @@ class _StudentHomeState extends State<StudentHome> {
     final user = client.auth.currentUser;
     if (user == null) return;
     try {
-      final consents = await client.from('guardian_student_consents')
+      // Institution-managed links are assigned by the institution admin;
+      // independent links are explicitly consented to by the student.
+      final institutionLinks = await client
+          .from('guardian_student_links')
+          .select('parent_user_id,institution_id,created_at')
+          .eq('student_user_id', user.id)
+          .eq('status', 'active');
+      final consents = await client
+          .from('guardian_student_consents')
           .select('parent_user_id,created_at')
           .eq('student_user_id', user.id)
           .eq('status', 'active');
-      final parentIds = (consents as List).map((row) => row['parent_user_id'].toString()).toList();
-      final profiles = parentIds.isEmpty ? <dynamic>[] :
-          await client.from('profiles').select('id,display_name').inFilter('id', parentIds);
-      final names = {for (final p in profiles) p['id'].toString(): (p['display_name'] ?? 'Veli').toString()};
+      final institutionIds = (institutionLinks as List)
+          .map((row) => row['parent_user_id'].toString()).toSet();
+      final consentIds = (consents as List)
+          .map((row) => row['parent_user_id'].toString()).toSet();
+      final parentIds = {...institutionIds, ...consentIds}.toList();
+      final profiles = parentIds.isEmpty
+          ? <dynamic>[]
+          : await client.from('profiles').select('id,display_name').inFilter('id', parentIds);
+      final names = {
+        for (final p in profiles)
+          p['id'].toString(): (p['display_name'] ?? 'Veli').toString()
+      };
       if (!mounted) return;
       await showDialog<void>(
         context: context,
@@ -3188,43 +3611,69 @@ class _StudentHomeState extends State<StudentHome> {
           title: const Text('Veli bağlantılarım'),
           content: SizedBox(
             width: 420,
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Bağlantı verdiğin veliler burada görünür. Erişimi istediğin zaman iptal edebilirsin.'),
-              const SizedBox(height: 10),
-              if (parentIds.isEmpty) const Text('Henüz onaylı veli bağlantın yok.', style: TextStyle(color: Colors.blueGrey)),
-              ...parentIds.map((parentId) => ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const CircleAvatar(child: Icon(Icons.family_restroom)),
-                title: Text(names[parentId] ?? 'Veli hesabı'),
-                trailing: IconButton(
-                  tooltip: 'Erişimi iptal et',
-                  icon: const Icon(Icons.link_off, color: Colors.redAccent),
-                  onPressed: () async {
-                    final confirmed = await showDialog<bool>(
-                      context: dialogContext,
-                      builder: (confirmContext) => AlertDialog(
-                        title: const Text('Veli erişimini iptal et?'),
-                        content: const Text('Bu veli artık öğrenci bilgilerine erişemez.'),
-                        actions: [
-                          TextButton(onPressed: () => Navigator.pop(confirmContext, false), child: const Text('Vazgeç')),
-                          FilledButton(onPressed: () => Navigator.pop(confirmContext, true), child: const Text('Erişimi iptal et')),
-                        ],
-                      ),
-                    );
-                    if (confirmed != true) return;
-                    try {
-                      await client.rpc('revoke_guardian_student_consent', params: {'p_parent_user_id': parentId});
-                      if (!dialogContext.mounted) return;
-                      Navigator.pop(dialogContext);
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Veli erişimi iptal edildi.')));
-                      await _showGuardianConnections();
-                    } on PostgrestException catch (e) {
-                      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erişim iptal edilemedi: ${e.message}')));
-                    }
-                  },
-                ),
-              )),
-            ]),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (institutionIds.isNotEmpty) ...[
+                    const Text('Kurum tarafından eşleştirilen veliler',
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 6),
+                    ...institutionIds.map((parentId) => ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const CircleAvatar(child: Icon(Icons.apartment_outlined)),
+                      title: Text(names[parentId] ?? 'Veli hesabı'),
+                      subtitle: const Text('Kurum yöneticisi tarafından öğrenciye atandı'),
+                    )),
+                    const Divider(),
+                  ],
+                  const Text('Öğrencinin onayladığı bağımsız veliler',
+                      style: TextStyle(fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 6),
+                  const Text('Bağımsız veli erişimini istediğin zaman iptal edebilirsin.'),
+                  const SizedBox(height: 8),
+                  if (consentIds.isEmpty)
+                    const Text('Henüz onaylı bağımsız veli bağlantın yok.',
+                        style: TextStyle(color: Colors.blueGrey)),
+                  ...consentIds.map((parentId) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const CircleAvatar(child: Icon(Icons.family_restroom)),
+                    title: Text(names[parentId] ?? 'Veli hesabı'),
+                    subtitle: const Text('Öğrenci onaylı bağlantı'),
+                    trailing: IconButton(
+                      tooltip: 'Erişimi iptal et',
+                      icon: const Icon(Icons.link_off, color: Colors.redAccent),
+                      onPressed: () async {
+                        final confirmed = await showDialog<bool>(
+                          context: dialogContext,
+                          builder: (confirmContext) => AlertDialog(
+                            title: const Text('Veli erişimini iptal et?'),
+                            content: const Text('Bu veli artık öğrenci bilgilerine erişemez.'),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(confirmContext, false), child: const Text('Vazgeç')),
+                              FilledButton(onPressed: () => Navigator.pop(confirmContext, true), child: const Text('Erişimi iptal et')),
+                            ],
+                          ),
+                        );
+                        if (confirmed != true) return;
+                        try {
+                          await client.rpc('revoke_guardian_student_consent', params: {'p_parent_user_id': parentId});
+                          if (!dialogContext.mounted) return;
+                          Navigator.pop(dialogContext);
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Veli erişimi iptal edildi.')));
+                          await _showGuardianConnections();
+                        } on PostgrestException catch (e) {
+                          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erişim iptal edilemedi: ${e.message}')));
+                        }
+                      },
+                    ),
+                  )),
+                  if (parentIds.isEmpty)
+                    const Text('Henüz bağlı bir velin yok.', style: TextStyle(color: Colors.blueGrey)),
+                ],
+              ),
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Kapat')),
@@ -3238,20 +3687,28 @@ class _StudentHomeState extends State<StudentHome> {
                     context: context,
                     builder: (codeContext) => AlertDialog(
                       title: const Text('Veli davet kodun hazır'),
-                      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        const Text('Kodu veli hesabında kullanmasını istediğin kişiyle paylaş. Onay verilmeden bilgiler paylaşılmaz.'),
-                        const SizedBox(height: 14),
-                        SelectableText(code.toString(), style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900, letterSpacing: 2, color: navy)),
-                        const SizedBox(height: 8),
-                        const Text('Kod 7 gün geçerlidir ve tek kullanımlıktır.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
-                      ]),
+                      content: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Kodu veli hesabında kullanmasını istediğin kişiyle paylaş. Onay verilmeden bilgiler paylaşılmaz.'),
+                          const SizedBox(height: 14),
+                          SelectableText(code.toString(), style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900, letterSpacing: 2, color: navy)),
+                          const SizedBox(height: 8),
+                          const Text('Kod 7 gün geçerlidir ve tek kullanımlıktır.', style: TextStyle(color: Colors.blueGrey, fontSize: 12)),
+                        ],
+                      ),
                       actions: [
                         TextButton(onPressed: () => Navigator.pop(codeContext), child: const Text('Kapat')),
-                        FilledButton.icon(onPressed: () {
-                          Clipboard.setData(ClipboardData(text: code.toString()));
-                          Navigator.pop(codeContext);
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Davet kodu kopyalandı.')));
-                        }, icon: const Icon(Icons.copy), label: const Text('Kodu kopyala')),
+                        FilledButton.icon(
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: code.toString()));
+                            Navigator.pop(codeContext);
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Davet kodu kopyalandı.')));
+                          },
+                          icon: const Icon(Icons.copy),
+                          label: const Text('Kodu kopyala'),
+                        ),
                       ],
                     ),
                   );
@@ -3304,6 +3761,28 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+  // Loads institution-managed and student-consented links for the inline guardian dashboard.
+  Future<List<Map<String, dynamic>>> _loadParentDashboardReports() async {
+    final client = supabaseConfigured ? Supabase.instance.client : null;
+    final user = client?.auth.currentUser;
+    if (client == null || user == null) return [];
+    final membership = await client
+        .from('memberships')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('role', 'parent')
+        .eq('status', 'active')
+        .limit(1);
+    final hasInstitutionParentMembership = (membership as List).isNotEmpty;
+    final institutionReports = hasInstitutionParentMembership
+        ? await client.rpc('get_guardian_student_reports') as List
+        : <dynamic>[];
+    final consentedReports = await client.rpc('get_consented_student_reports') as List;
+    return mergeParentReportRows(institutionReports, consentedReports)
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList();
+  }
+
   Future<void> _openParentReports() async {
     final client = supabaseConfigured ? Supabase.instance.client : null;
     final user = client?.auth.currentUser;
@@ -3319,16 +3798,40 @@ class _StudentHomeState extends State<StudentHome> {
           .eq('role', 'parent')
           .eq('status', 'active')
           .limit(1);
-      final isIndependentParent = (parentMembership as List).isEmpty;
-      final response = isIndependentParent
-          ? await client.rpc('get_consented_student_reports')
-          : await client.rpc('get_guardian_student_reports');
-      final reports = List<Map<String, dynamic>>.from((response as List).map((row) => Map<String, dynamic>.from(row as Map)));
+      final hasInstitutionParentMembership = (parentMembership as List).isNotEmpty;
+      final institutionReports = hasInstitutionParentMembership
+          ? await client.rpc('get_guardian_student_reports') as List
+          : <dynamic>[];
+      // A parent can have both institution-managed links and independent
+      // student-approved consent links. Load both sources and deduplicate by
+      // student ID so one relationship never hides the other.
+      final consentedReports =
+          await client.rpc('get_consented_student_reports') as List;
+      final reports = mergeParentReportRows(institutionReports, consentedReports);
+      final studentIds = reports
+          .map((row) => row['student_id']?.toString())
+          .whereType<String>()
+          .toSet()
+          .toList();
+      final feedbackRows = studentIds.isEmpty
+          ? <dynamic>[]
+          : await client
+              .from('coach_feedback')
+              .select('student_user_id,feedback,next_action,action_done,created_at')
+              .inFilter('student_user_id', studentIds)
+              .order('created_at', ascending: false)
+              .limit(100);
+      final feedbackByStudent = <String, List<Map<String, dynamic>>>{};
+      for (final raw in feedbackRows) {
+        final row = Map<String, dynamic>.from(raw as Map);
+        final key = row['student_user_id'].toString();
+        feedbackByStudent.putIfAbsent(key, () => []).add(row);
+      }
       if (!mounted) return;
       if (reports.isEmpty) {
-        final emptyMessage = isIndependentParent
-            ? 'Henüz onaylı öğrenci bağlantın yok. Öğrenciden veli davet kodu iste.'
-            : 'Kurumunda henüz sana eşleştirilmiş öğrenci yok. Kurum yöneticisinden eşleştirme iste.';
+        final emptyMessage = hasInstitutionParentMembership
+            ? 'Henüz kurum veya onaylı bireysel öğrenci bağlantın yok. Kurum yöneticisinden eşleştirme ya da öğrenciden veli davet kodu iste.'
+            : 'Henüz onaylı öğrenci bağlantın yok. Öğrenciden veli davet kodu iste.';
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(emptyMessage)));
         return;
       }
@@ -3346,13 +3849,109 @@ class _StudentHomeState extends State<StudentHome> {
                 final tasks = List<Map<String, dynamic>>.from((report['tasks'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
                 final weeks = List<Map<String, dynamic>>.from((report['week_plan'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
                 final focus = List<Map<String, dynamic>>.from((report['focus_sessions'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+                final feedback = feedbackByStudent[report['student_id']?.toString()] ?? <Map<String, dynamic>>[];
                 final totalFocus = focus.fold<int>(0, (sum, row) => sum + ((row['minutes'] as num?)?.toInt() ?? 0));
+                final now = DateTime.now();
+                final weekStart = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 6));
+                final dailyFocus = List<int>.generate(7, (index) {
+                  final day = weekStart.add(Duration(days: index));
+                  return focus.where((row) {
+                    final parsed = DateTime.tryParse((row['session_date'] ?? '').toString());
+                    return parsed != null && parsed.year == day.year && parsed.month == day.month && parsed.day == day.day;
+                  }).fold<int>(0, (sum, row) => sum + ((row['minutes'] as num?)?.toInt() ?? 0));
+                });
+                final weeklyMinutes = dailyFocus.fold<int>(0, (sum, value) => sum + value);
+                final completedTasks = tasks.where((row) => row['status']?.toString() == 'completed').length;
+                final pendingTasks = tasks.length - completedTasks;
+                final recentExams = exams.take(5).toList().reversed.toList();
+                final examNets = recentExams.map((row) {
+                  final correct = (row['correct'] as num?)?.toDouble() ?? 0;
+                  final wrong = (row['wrong'] as num?)?.toDouble() ?? 0;
+                  return correct - wrong / 4;
+                }).toList();
+                final rawExamGoal = (report['exam_goal'] ?? '').toString().trim();
+                final examGoal = rawExamGoal.isEmpty ? 'Belirtilmedi' : rawExamGoal;
                 return Card(
                   child: ExpansionTile(
                     leading: const Icon(Icons.school_outlined, color: blue),
                     title: Text((report['student_name'] ?? 'Öğrenci').toString(), style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
-                    subtitle: Text('Hedef: ${report['exam_goal'] ?? 'Belirtilmedi'} · Deneme: ${exams.length} · Odak: ${totalFocus} dk'),
+                    subtitle: Text('Hedef: $examGoal · Deneme: ${exams.length} · Odak: ${totalFocus} dk'),
                     children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('HAFTALIK GELİŞİM ÖZETİ', style: TextStyle(fontWeight: FontWeight.w900, color: navy)),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                _parentMetric('Deneme', '${exams.length}'),
+                                _parentMetric('Haftalık odak', '${(weeklyMinutes / 60).toStringAsFixed(1)} sa'),
+                                _parentMetric('Görev', '$completedTasks / ${tasks.length}'),
+                                _parentMetric('Bekleyen', '$pendingTasks'),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+                            const Text('Son 7 gün çalışma süresi', style: TextStyle(fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 8),
+                            if (focus.isEmpty)
+                              const Text('Henüz haftalık odak verisi yok.', style: TextStyle(color: Colors.blueGrey))
+                            else
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: List.generate(7, (index) {
+                                  final maxValue = dailyFocus.fold<int>(1, (a, b) => a > b ? a : b);
+                                  final height = 12.0 + 48.0 * dailyFocus[index] / maxValue;
+                                  final day = weekStart.add(Duration(days: index));
+                                  const labels = ['P', 'S', 'Ç', 'P', 'C', 'C', 'P'];
+                                  return Expanded(
+                                    child: Column(
+                                      children: [
+                                        Text(dailyFocus[index] == 0 ? '' : '${dailyFocus[index]}', style: const TextStyle(fontSize: 10, color: Colors.blueGrey)),
+                                        Container(height: height, width: 18, decoration: BoxDecoration(color: dailyFocus[index] == 0 ? Colors.blueGrey.shade100 : blue, borderRadius: BorderRadius.circular(5))),
+                                        const SizedBox(height: 4),
+                                        Text(labels[day.weekday - 1], style: const TextStyle(fontSize: 10)),
+                                      ],
+                                    ),
+                                  );
+                                }),
+                              ),
+                            const SizedBox(height: 14),
+                            const Text('Deneme net eğilimi', style: TextStyle(fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 6),
+                            if (examNets.isEmpty)
+                              const Text('Karşılaştırma için henüz deneme verisi yok.', style: TextStyle(color: Colors.blueGrey))
+                            else
+                              Text(examNets.map((value) => value.toStringAsFixed(2)).join('  →  ')),
+                            const SizedBox(height: 14),
+                            const Text('Koç değerlendirmesi', style: TextStyle(fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 6),
+                            if (feedback.isEmpty)
+                              const Text('Henüz koç değerlendirmesi eklenmemiş.', style: TextStyle(color: Colors.blueGrey))
+                            else
+                              ...feedback.take(3).map((item) => Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(color: const Color(0xFFF3F7FF), borderRadius: BorderRadius.circular(10)),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text((item['feedback'] ?? '').toString()),
+                                      if ((item['next_action'] ?? '').toString().trim().isNotEmpty)
+                                        Text('Sonraki adım: ${item['next_action']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                                      Text(item['action_done'] == true ? 'Tamamlandı' : 'Takipte', style: const TextStyle(fontSize: 11, color: Colors.blueGrey)),
+                                    ],
+                                  ),
+                                ),
+                              )),
+                          ],
+                        ),
+                      ),
                       if ((report['target_note'] as String?)?.isNotEmpty == true)
                         ListTile(title: const Text('Öğrenci hedefi'), subtitle: Text(report['target_note'] as String)),
                 ListTile(title: const Text('Tüm denemelerde ders ve konu toplamı'), subtitle: Text(_formatCumulativeExamAnalysis(exams))),
@@ -3374,6 +3973,53 @@ class _StudentHomeState extends State<StudentHome> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Veli raporları açılamadı: ${e.message}')));
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Veli raporları alınamadı. Bağlantını kontrol et.')));
+    }
+  }
+
+  Future<void> _createInstitutionRoleInvite(String role) async {
+    if (adminInstitutionId == null) return;
+    final roleLabels = {'parent': 'Veli', 'coach': 'Koç', 'student': 'Öğrenci'};
+    final label = roleLabels[role] ?? 'Kullanıcı';
+    try {
+      final code = await Supabase.instance.client.rpc(
+        'create_institution_invite_for_workspace',
+        params: {
+          'p_institution_id': adminInstitutionId,
+          'p_role': role,
+        },
+      ) as String;
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text('$label davet kodu hazır'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Bu kod 7 gün geçerlidir. $label hesabı oluşturulurken kullanılmalıdır.'),
+              const SizedBox(height: 12),
+              SelectableText(code, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 2)),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: code));
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Davet kodu kopyalandı.')));
+              },
+              child: const Text('Kodu kopyala'),
+            ),
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Kapat')),
+          ],
+        ),
+      );
+      await _loadInstitutionAdminData();
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Veli daveti oluşturulamadı: ${e.message}')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Veli daveti oluşturulamadı. Bağlantıyı kontrol et.')));
     }
   }
 
@@ -3516,15 +4162,28 @@ class _StudentHomeState extends State<StudentHome> {
     try {
       final client = Supabase.instance.client;
       final examRows = await client.from('exam_records').select('name,taken_at,correct,wrong,empty').eq('student_user_id', studentId).order('taken_at', ascending: false).limit(10);
-      final topicRows = await client.from('topic_progress').select('subject,topic,percent,completed').eq('student_user_id', studentId).order('percent', ascending: true).limit(30);
-      final taskRows = await client.from('study_tasks').select('id,title,subject,minutes,status,created_at').eq('student_user_id', studentId).eq('source', 'coach').order('created_at', ascending: false).limit(30);
+      final topicRows = await client.from('student_topic_progress')
+          .select('progress_percent,exam_topics!inner(name,exam_subjects!inner(name))')
+          .eq('student_user_id', studentId)
+          .order('progress_percent', ascending: true)
+          .limit(100);
+      final legacyTopicRows = await client.from('topic_progress')
+          .select('subject,topic,percent,completed')
+          .eq('student_user_id', studentId)
+          .order('percent', ascending: true)
+          .limit(100);
+      final taskRows = await client.from('study_tasks')
+          .select('id,title,subject,minutes,status,created_at,source')
+          .eq('student_user_id', studentId)
+          .order('created_at', ascending: false)
+          .limit(30);
       final weekPlanRows = await client.from('week_plan_entries').select('day,subject,task,minutes,done').eq('student_user_id', studentId);
       final noteRows = await client.from('student_notes').select('content,updated_at').eq('student_user_id', studentId).order('updated_at', ascending: false).limit(10);
       final focusRows = await client.from('focus_sessions').select('session_date,minutes').eq('student_user_id', studentId).order('session_date', ascending: false).limit(30);
       if (mounted) Navigator.of(context, rootNavigator: true).pop();
       if (!mounted) return;
       final exams = List<Map<String, dynamic>>.from(examRows);
-      final topics = List<Map<String, dynamic>>.from(topicRows);
+      final topics = mergeTopicProgressRows(topicRows, legacyTopicRows);
       final tasks = List<Map<String, dynamic>>.from(taskRows);
       final weekPlans = List<Map<String, dynamic>>.from(weekPlanRows);
       final studentNotes = List<Map<String, dynamic>>.from(noteRows);
@@ -3599,13 +4258,13 @@ class _StudentHomeState extends State<StudentHome> {
                   subtitle: Text((row['session_date'] ?? '').toString()),
                 )),
                 const Divider(height: 24),
-                const Text('Koç görevleri', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
-                if (tasks.isEmpty) const Text('Henüz koç görevi atanmamış.') else ...tasks.map((row) => ListTile(
+                const Text('Koç ve öğrenci görevleri', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                if (tasks.isEmpty) const Text('Henüz çalışma görevi bulunmuyor.') else ...tasks.map((row) => ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(row['status'] == 'completed' ? Icons.check_circle : Icons.pending_actions, color: row['status'] == 'completed' ? Colors.green : blue),
                   title: Text(row['title'] as String? ?? 'Görev'),
-                  subtitle: Text('${row['subject'] ?? 'Genel'} • ${row['minutes'] ?? 0} dk'),
+                  subtitle: Text('${row['subject'] ?? 'Genel'} • ${row['minutes'] ?? 0} dk • ${row['source'] == 'coach' ? 'Koç görevi' : 'Öğrenci görevi'}'),
                   trailing: Wrap(
                     children: [
                       IconButton(
@@ -4009,8 +4668,21 @@ class _StudentHomeState extends State<StudentHome> {
     if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) return;
     try {
       final client = Supabase.instance.client;
-      final rows = await client.from('topic_progress').select('subject,topic,percent,completed').eq('student_user_id', studentRow['id'] as String).eq('completed', false).order('percent', ascending: true).limit(3);
-      final weakTopics = List<Map<String, dynamic>>.from(rows);
+      final studentId = studentRow['id'] as String;
+      final topicRows = await client.from('student_topic_progress')
+          .select('progress_percent,exam_topics!inner(name,exam_subjects!inner(name))')
+          .eq('student_user_id', studentId)
+          .order('progress_percent', ascending: true)
+          .limit(100);
+      final legacyTopicRows = await client.from('topic_progress')
+          .select('subject,topic,percent,completed')
+          .eq('student_user_id', studentId)
+          .order('percent', ascending: true)
+          .limit(100);
+      final weakTopics = mergeTopicProgressRows(topicRows, legacyTopicRows)
+          .where((row) => row['completed'] != true)
+          .take(3)
+          .toList();
       if (!mounted) return;
       if (weakTopics.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Plan oluşturmak için öğrencinin eşitlenmiş, tamamlanmamış konu ilerlemesi bulunamadı.')));
@@ -4061,13 +4733,29 @@ class _StudentHomeState extends State<StudentHome> {
       final studentId = studentRow['id'] as String;
       final results = await Future.wait([
         client.from('exam_records').select('name,taken_at,correct,wrong,empty').eq('student_user_id', studentId).gte('taken_at', since).order('taken_at', ascending: false),
-        client.from('topic_progress').select('subject,topic,percent,completed').eq('student_user_id', studentId).order('percent', ascending: true).limit(5),
-        client.from('study_tasks').select('title,subject,minutes,status,created_at').eq('student_user_id', studentId).eq('source', 'coach').gte('created_at', since).order('created_at', ascending: false),
+        client.from('student_topic_progress')
+            .select('progress_percent,exam_topics!inner(name,exam_subjects!inner(name))')
+            .eq('student_user_id', studentId)
+            .order('progress_percent', ascending: true)
+            .limit(100),
+        client.from('topic_progress')
+            .select('subject,topic,percent,completed')
+            .eq('student_user_id', studentId)
+            .order('percent', ascending: true)
+            .limit(100),
+        client.from('study_tasks')
+            .select('title,subject,minutes,status,created_at,source')
+            .eq('student_user_id', studentId)
+            .gte('created_at', since)
+            .order('created_at', ascending: false),
       ]);
       if (!mounted) return;
       final examRows = List<Map<String, dynamic>>.from(results[0] as List);
-      final topicRows = List<Map<String, dynamic>>.from(results[1] as List);
-      final taskRows = List<Map<String, dynamic>>.from(results[2] as List);
+      final topicRows = mergeTopicProgressRows(
+        results[1] as List,
+        results[2] as List,
+      ).take(5).toList();
+      final taskRows = List<Map<String, dynamic>>.from(results[3] as List);
       final doneTasks = taskRows.where((row) => row['status'] == 'completed').length;
       final totalMinutes = taskRows.fold<int>(0, (sum, row) => sum + ((row['minutes'] as num?)?.toInt() ?? 0));
       final doneMinutes = taskRows.where((row) => row['status'] == 'completed').fold<int>(0, (sum, row) => sum + ((row['minutes'] as num?)?.toInt() ?? 0));
@@ -4091,11 +4779,11 @@ class _StudentHomeState extends State<StudentHome> {
         if (topicRows.isEmpty) 'Konu ilerlemesi kaydı bulunmuyor.'
         else ...topicRows.map((row) => '- ${row["subject"] ?? "Ders"} / ${row["topic"] ?? "Konu"}: %${row["percent"] ?? 0}${row["completed"] == true ? " · Tamamlandı" : ""}'),
         '',
-        'SON 7 GÜNDE ATANAN KOÇ GÖREVLERİ',
+        'SON 7 GÜNDEKİ TÜM ÇALIŞMA GÖREVLERİ',
         'Tamamlanan: $doneTasks / ${taskRows.length}',
         'Tamamlanan süre: $doneMinutes / $totalMinutes dakika',
-        if (taskRows.isEmpty) 'Bu hafta koç görevi kaydı bulunmuyor.'
-        else ...taskRows.map((row) => '- [${row["status"] == "completed" ? "TAMAMLANDI" : "BEKLİYOR"}] ${row["title"] ?? "Görev"} · ${row["subject"] ?? "Genel"} · ${row["minutes"] ?? 0} dk'),
+        if (taskRows.isEmpty) 'Bu hafta çalışma görevi kaydı bulunmuyor.'
+        else ...taskRows.map((row) => '- [${row["status"] == "completed" ? "TAMAMLANDI" : "BEKLİYOR"}] ${row["title"] ?? "Görev"} · ${row["subject"] ?? "Genel"} · ${row["minutes"] ?? 0} dk · ${row["source"] == "coach" ? "Koç görevi" : "Öğrenci görevi"}'),
         '',
         'Not: Rapor, Supabase üzerinde bulunan ve erişim izni olan öğrenci kayıtlarından oluşturulmuştur. Konu listesi en düşük ilerlemeli 5 kaydı gösterir.',
       ].join('\n');
@@ -4220,28 +4908,206 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
-  Widget _institutionMemberGroup(String title, List<Map<String, dynamic>> members, IconData icon) {
-    return ExpansionTile(
-      leading: Icon(icon, color: blue, size: 20),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-      trailing: Chip(label: Text('${members.length}')),
-      children: members.isEmpty
-          ? [const ListTile(dense: true, title: Text('Bu rolde henüz aktif üye yok.', style: TextStyle(color: Colors.blueGrey)))]
-          : members.map((member) {
-              final name = (member['display_name'] ?? '').toString().trim();
+  Widget _institutionAdminPreview() => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [navy, blue]),
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.apartment_outlined, color: Colors.white, size: 32),
+            const SizedBox(height: 12),
+            const Text('KURUM YÖNETİM PANELİ',
+                style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 5),
+            Text(
+              adminInstitutionName.isEmpty ? 'Kurumunu, kullanıcılarını ve sınıflarını yönet.' : adminInstitutionName,
+              style: const TextStyle(color: Colors.white70),
+            ),
+          ],
+        ),
+      ),
+      if (institutionError != null)
+        Card(child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Text(institutionError!, style: const TextStyle(color: Colors.redAccent)),
+        )),
+      const SizedBox(height: 12),
+      Row(children: [
+        Expanded(child: _institutionCountCard('Öğrenci', institutionStudents.length, Icons.school_outlined)),
+        const SizedBox(width: 8),
+        Expanded(child: _institutionCountCard('Koç', institutionCoaches.length, Icons.supervisor_account_outlined)),
+        const SizedBox(width: 8),
+        Expanded(child: _institutionCountCard('Veli', institutionParents.length, Icons.family_restroom_outlined)),
+      ]),
+      const SizedBox(height: 14),
+      Card(child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('ÖĞRENCİ YÖNETİMİ', style: TextStyle(fontWeight: FontWeight.w900, color: navy)),
+          const SizedBox(height: 8),
+          if (institutionStudents.isEmpty)
+            const Text('Henüz kuruma kayıtlı öğrenci yok.', style: TextStyle(color: Colors.blueGrey))
+          else
+            ...institutionStudents.map((student) => ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const CircleAvatar(child: Icon(Icons.school_outlined)),
+              title: Text(student['display_name']?.toString() ?? 'İsimsiz öğrenci'),
+              subtitle: Text(student['exam_goal']?.toString() ?? 'Sınav hedefi belirtilmedi'),
+            )),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _studentExcelLoading ? null : _addSingleInstitutionStudent,
+            icon: const Icon(Icons.person_add_alt_1),
+            label: const Text('Tek öğrenci ekle'),
+          ),
+          FilledButton.icon(
+            onPressed: _studentExcelLoading ? null : _pickAndPreviewStudentExcel,
+            icon: const Icon(Icons.file_upload_outlined),
+            label: const Text('Excel’den toplu öğrenci aktar'),
+          ),
+        ]),
+      )),
+      const SizedBox(height: 10),
+      Card(child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('KOÇ YÖNETİMİ', style: TextStyle(fontWeight: FontWeight.w900, color: navy)),
+          const SizedBox(height: 8),
+          if (institutionCoaches.isEmpty)
+            const Text('Henüz kuruma kayıtlı koç yok.', style: TextStyle(color: Colors.blueGrey))
+          else
+            ...institutionCoaches.map((coach) => ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+              title: Text(coach['display_name']?.toString() ?? 'İsimsiz koç'),
+              subtitle: const Text('Kurum koçu'),
+            )),
+          OutlinedButton.icon(
+            onPressed: _assignInstitutionStudent,
+            icon: const Icon(Icons.link),
+            label: const Text('Öğrenciyi koça ata'),
+          ),
+        ]),
+      )),
+      const SizedBox(height: 10),
+      Card(child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Expanded(child: Text('SINIF VE ŞUBE YÖNETİMİ', style: TextStyle(fontWeight: FontWeight.w900, color: navy))),
+            TextButton.icon(onPressed: _createInstitutionClass, icon: const Icon(Icons.add), label: const Text('Sınıf ekle')),
+          ]),
+          if (institutionClasses.isEmpty)
+            const Text('Henüz sınıf oluşturulmamış.', style: TextStyle(color: Colors.blueGrey))
+          else
+            ...institutionClasses.map((item) => ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.class_outlined, color: blue),
+              title: Text(item['name']?.toString() ?? 'Sınıf'),
+              subtitle: Text('${item['grade_level'] ?? ''} ${item['section'] ?? ''} · ${item['academic_year']}\n${item['student_count']} öğrenci · ${item['coach_count']} koç'),
+              isThreeLine: true,
+              trailing: IconButton(
+                tooltip: 'Sınıf üyelerini yönet',
+                onPressed: () => _manageInstitutionClassMembers(item),
+                icon: const Icon(Icons.group_add_outlined, color: blue),
+              ),
+            )),
+        ]),
+      )),
+      const SizedBox(height: 10),
+      Card(child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('VELİ VE EŞLEŞTİRME', style: TextStyle(fontWeight: FontWeight.w900, color: navy)),
+          const SizedBox(height: 8),
+          Text('${institutionParents.length} kayıtlı veli'),
+          OutlinedButton.icon(
+            onPressed: () => _createInstitutionRoleInvite('parent'),
+            icon: const Icon(Icons.mail_outline),
+            label: const Text('Veli daveti oluştur'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _assignGuardianStudent,
+            icon: const Icon(Icons.family_restroom),
+            label: const Text('Veli-öğrenci eşleştir'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _assignInstitutionStudent,
+            icon: const Icon(Icons.person_add_alt_1),
+            label: const Text('Öğrenciyi koça ata'),
+          ),
+          if (institutionAssignments.isNotEmpty) ...[
+            const Divider(),
+            const Text('Aktif öğrenci-koç eşleşmeleri', style: TextStyle(fontWeight: FontWeight.w800)),
+            ...institutionAssignments.map((assignment) {
+              final coachMatches = institutionCoaches.where((row) => row['id'] == assignment['coach_user_id']).toList();
+              final studentMatches = institutionStudents.where((row) => row['id'] == assignment['student_user_id']).toList();
+              final coachName = coachMatches.isEmpty ? 'Koç' : (coachMatches.first['display_name'] as String? ?? 'Koç');
+              final studentName = studentMatches.isEmpty ? 'Öğrenci' : (studentMatches.first['display_name'] as String? ?? 'Öğrenci');
               return ListTile(
-                dense: true,
-                leading: CircleAvatar(
-                  radius: 16,
-                  backgroundColor: const Color(0xFFEAF2FF),
-                  child: Icon(icon, size: 17, color: blue),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.link, color: blue),
+                title: Text(studentName),
+                subtitle: Text('Koç: $coachName'),
+                trailing: IconButton(
+                  tooltip: 'Atamayı sonlandır',
+                  icon: const Icon(Icons.link_off, color: Colors.redAccent),
+                  onPressed: () => _endInstitutionAssignment(assignment['id'] as String),
                 ),
-                title: Text(name.isEmpty ? 'İsimsiz üye' : name),
-                subtitle: Text('Üye hesabı'),
               );
-            }).toList(),
-    );
-  }
+            }),
+          ],
+        ]),
+      )),
+      const SizedBox(height: 10),
+      Card(child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('SON DAVETLER', style: TextStyle(fontWeight: FontWeight.w900, color: navy)),
+          if (institutionInvites.isEmpty)
+            const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Henüz oluşturulmuş davet yok.', style: TextStyle(color: Colors.blueGrey)))
+          else
+            ...institutionInvites.take(8).map((invite) {
+              final labels = {'student': 'Öğrenci', 'coach': 'Koç', 'parent': 'Veli', 'institution_admin': 'Kurum yöneticisi'};
+              final statuses = {'active': 'Aktif', 'redeemed': 'Kullanıldı', 'expired': 'Süresi doldu', 'revoked': 'İptal edildi'};
+              final status = invite['status']?.toString() ?? 'active';
+              final created = DateTime.tryParse(invite['created_at']?.toString() ?? '')?.toLocal();
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.vpn_key_outlined, color: blue),
+                title: Text('${labels[invite['role']] ?? invite['role']} daveti'),
+                subtitle: Text('${statuses[status] ?? status} · ${created == null ? 'Tarih yok' : '${created.day}.${created.month}.${created.year}'}'),
+                trailing: status == 'active' ? IconButton(
+                  tooltip: 'Daveti iptal et',
+                  icon: const Icon(Icons.block_outlined, color: Colors.redAccent),
+                  onPressed: () => _revokeInstitutionInvite(invite),
+                ) : null,
+              );
+            }),
+        ]),
+      )),
+      if (institutionLoading)
+        const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
+    ],
+  );
+
+  Widget _institutionCountCard(String label, int count, IconData icon) => Card(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+      child: Column(children: [
+        Icon(icon, color: blue),
+        const SizedBox(height: 6),
+        Text('$count', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: navy)),
+        Text(label, style: const TextStyle(color: Colors.blueGrey, fontSize: 12)),
+      ]),
+    ),
+  );
 
   Widget _coachPreview() => ListView(
     padding: const EdgeInsets.all(16),
@@ -4265,75 +5131,64 @@ class _StudentHomeState extends State<StudentHome> {
         if (cloudCoachStudents.isNotEmpty) ...[
           const Divider(height: 24),
           Text('${cloudCoachStudents.length} atanmış öğrenci', style: const TextStyle(fontWeight: FontWeight.w800)),
-          ...cloudCoachStudents.map((item) => ListTile(
-            contentPadding: EdgeInsets.zero,
-            onTap: () => _openCloudStudentDetail(item),
-            leading: const CircleAvatar(child: Icon(Icons.school_outlined)),
-            title: Text((item['display_name'] as String?)?.isNotEmpty == true ? item['display_name'] as String : 'İsimsiz öğrenci'),
-            subtitle: Text('${item['exam_goal'] ?? 'Sınav hedefi yok'} • ${item['target_note'] ?? 'Hedef belirtilmedi'}'),
-            trailing: Wrap(children: [
-              if (item['independent_link'] == true)
-                IconButton(tooltip: 'Akademik rapor', icon: const Icon(Icons.assessment_outlined, color: blue), onPressed: () => _showIndependentCoachStudentReport(item)),
-              IconButton(tooltip: 'Haftalık rapor', icon: const Icon(Icons.summarize_outlined, color: blue), onPressed: () => _showWeeklyStudentReport(item)),
-              IconButton(tooltip: 'Çalışma planı oluştur', icon: const Icon(Icons.auto_awesome, color: blue), onPressed: () => _createSuggestedCoachPlan(item)),
-              IconButton(tooltip: 'Geri bildirim gönder', icon: const Icon(Icons.rate_review_outlined, color: blue), onPressed: () => _sendCloudFeedback(item)),
-              IconButton(tooltip: 'Görev ata', icon: const Icon(Icons.add_task, color: blue), onPressed: () => _assignCloudTask(item)),
-              IconButton(tooltip: 'Öğrenciyle sohbet', icon: const Icon(Icons.chat_outlined, color: blue), onPressed: () => _openCloudCoachChat(item)),
-            ]),
-          )),
-        ],
-      ]))),
-      ],
-      if (widget.initialRole == 'institution_admin') ...[
-      const SizedBox(height: 14),
-      Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(children: [
-            Icon(Icons.admin_panel_settings_outlined, color: blue),
-            SizedBox(width: 8),
-            Expanded(child: Text('Kurum yöneticisi paneli', style: TextStyle(fontWeight: FontWeight.w800, color: navy))),
-          ]),
-          const SizedBox(height: 6),
-          const Text('Kurum üyelerini görüntüle, öğrencileri koçlara ata ve mevcut atamaları yönet.'),
-          const SizedBox(height: 10),
-          SizedBox(width: double.infinity, child: FilledButton.icon(
-            onPressed: institutionLoading ? null : _loadInstitutionAdminData,
-            icon: institutionLoading ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.sync),
-            label: Text(institutionLoading ? 'Kurum yükleniyor...' : 'Kurum verilerini getir'),
-          )),
-          if (institutionError != null) Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(institutionError!, style: const TextStyle(color: Colors.blueGrey)),
-          ),
-          if (adminInstitutionId != null) ...[
-            const Divider(height: 22),
-            Text(adminInstitutionName, style: const TextStyle(fontWeight: FontWeight.w900, color: navy, fontSize: 17)),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              Chip(avatar: const Icon(Icons.supervisor_account, size: 16), label: Text('${institutionCoaches.length} koç')),
-              Chip(avatar: const Icon(Icons.school_outlined, size: 16), label: Text('${institutionStudents.length} öğrenci')),
-              Chip(avatar: const Icon(Icons.family_restroom, size: 16), label: Text('${institutionParents.length} veli')),
-              Chip(avatar: const Icon(Icons.link, size: 16), label: Text('${institutionAssignments.length} aktif atama')),
-            ]),
-            const SizedBox(height: 8),
-            Card(
-              margin: EdgeInsets.zero,
-              child: ExpansionTile(
-                leading: const Icon(Icons.groups_outlined, color: blue),
-                title: const Text('Kurum üyeleri', style: TextStyle(fontWeight: FontWeight.w800)),
-                subtitle: Text('${institutionCoaches.length + institutionStudents.length + institutionParents.length} aktif üye'),
+          ...cloudCoachStudents.map((item) => Card(
+            margin: const EdgeInsets.only(top: 8),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _institutionMemberGroup('Öğrenciler', institutionStudents, Icons.school_outlined),
-                  _institutionMemberGroup('Koçlar', institutionCoaches, Icons.supervisor_account_outlined),
-                  _institutionMemberGroup('Veliler', institutionParents, Icons.family_restroom_outlined),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => _openCloudStudentDetail(item),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const CircleAvatar(child: Icon(Icons.school_outlined)),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                (item['display_name'] as String?)?.isNotEmpty == true
+                                    ? item['display_name'] as String
+                                    : 'İsimsiz öğrenci',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                softWrap: true,
+                                style: const TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${item['exam_goal'] ?? 'Sınav hedefi yok'} • ${item['target_note'] ?? 'Hedef belirtilmedi'}',
+                                softWrap: true,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 20),
+                  Wrap(
+                    alignment: WrapAlignment.start,
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [
+                      if (item['independent_link'] == true)
+                        IconButton(tooltip: 'Akademik rapor', icon: const Icon(Icons.assessment_outlined, color: blue), onPressed: () => _showIndependentCoachStudentReport(item)),
+                      IconButton(tooltip: 'Haftalık rapor', icon: const Icon(Icons.summarize_outlined, color: blue), onPressed: () => _showWeeklyStudentReport(item)),
+                      IconButton(tooltip: 'Çalışma planı oluştur', icon: const Icon(Icons.auto_awesome, color: blue), onPressed: () => _createSuggestedCoachPlan(item)),
+                      IconButton(tooltip: 'Geri bildirim gönder', icon: const Icon(Icons.rate_review_outlined, color: blue), onPressed: () => _sendCloudFeedback(item)),
+                      IconButton(tooltip: 'Görev ata', icon: const Icon(Icons.add_task, color: blue), onPressed: () => _assignCloudTask(item)),
+                      IconButton(tooltip: 'Öğrenciyle sohbet', icon: const Icon(Icons.chat_outlined, color: blue), onPressed: () => _openCloudCoachChat(item)),
+                    ],
+                  ),
                 ],
               ),
             ),
-            SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
-              onPressed: _createInstitutionInvite,
-              icon: const Icon(Icons.key_outlined),
-              label: const Text('Üye davet kodu oluştur'),
-            )),
+          )),
             const SizedBox(height: 8),
             SizedBox(width: double.infinity, child: OutlinedButton.icon(
               onPressed: _studentExcelLoading ? null : _addSingleInstitutionStudent,
@@ -4429,38 +5284,7 @@ class _StudentHomeState extends State<StudentHome> {
       ))),
       ],
       if (widget.initialRole == 'coach') ...[
-      _sectionTitle('Öğrenci kartı taslağı'),
-      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(student, style: const TextStyle(fontWeight: FontWeight.w900, color: navy, fontSize: 18)),
-        Text(examGoal, style: const TextStyle(color: Colors.blueGrey)),
-        const Divider(height: 24),
-        _profileLine(Icons.badge_outlined, 'Yerel kayıt kodu', studentId),
-        _profileLine(Icons.account_balance_outlined, 'Kurum', institutionName.isEmpty ? 'Belirtilmedi' : institutionName),
-        _profileLine(Icons.person_pin_outlined, 'Sorumlu koç', coachName.isEmpty ? 'Atanmadı' : coachName),
-        _profileLine(Icons.flag_outlined, 'Hedef', targetNote),
-        const Divider(height: 24),
-        Text('Günlük görev: ' + completed.toString() + '/' + tasks.length.toString(), style: const TextStyle(color: navy, fontWeight: FontWeight.w700)),
-        Text('Konu ilerlemesi: %' + averageTopicProgress.round().toString()),
-        Text('Son deneme ortalaması: ' + averageRecentNet.toStringAsFixed(2) + ' net'),
-        const SizedBox(height: 14),
-        Row(children: [
-          Expanded(child: OutlinedButton.icon(
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: studentId));
-              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Yerel öğrenci kodu kopyalandı.')));
-            },
-            icon: const Icon(Icons.copy, size: 18),
-            label: const Text('Kodu kopyala'),
-          )),
-          const SizedBox(width: 8),
-          Expanded(child: FilledButton.icon(
-            onPressed: _copyProgressReport,
-            icon: const Icon(Icons.description_outlined, size: 18),
-            label: const Text('Raporu kopyala'),
-          )),
-        ]),
-      ]))),
-      _sectionTitle('Koç takip akışı'),
+            _sectionTitle('Koç takip akışı'),
       Card(child: Column(children: [
         _coachStep(Icons.person_search_outlined, '1', 'Öğrenciyi tanı', 'Hedef sınavı, kurum bilgisi ve öğrenci kodunu doğrula.'),
         const Divider(height: 1, indent: 52),
@@ -4486,26 +5310,6 @@ class _StudentHomeState extends State<StudentHome> {
     trailing: Icon(icon, color: blue, size: 20),
   );
 
-  Widget _profileLine(IconData icon, String label, String value) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 6),
-    child: Row(children: [
-      Icon(icon, size: 18, color: blue),
-      const SizedBox(width: 9),
-      SizedBox(width: 104, child: Text(label, style: const TextStyle(color: Colors.blueGrey, fontSize: 12))),
-      Expanded(child: Text(
-        value,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        softWrap: false,
-        style: TextStyle(
-          color: navy,
-          fontWeight: FontWeight.w700,
-          fontSize: label == 'Yerel kayıt kodu' ? 12 : 14,
-          fontFeatures: label == 'Yerel kayıt kodu' ? const [FontFeature.tabularFigures()] : null,
-        ),
-      )),
-    ]),
-  );
   Widget _dashboard() => ListView(padding: const EdgeInsets.all(16), children: [
     Container(padding: const EdgeInsets.all(22), decoration: BoxDecoration(gradient: const LinearGradient(colors: [navy, Color(0xFF1677FF)], begin: Alignment.topLeft, end: Alignment.bottomRight), borderRadius: BorderRadius.circular(28), boxShadow: [BoxShadow(color: blue.withValues(alpha: .18), blurRadius: 24, offset: const Offset(0, 10))]), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Text('Merhaba,', style: TextStyle(color: Colors.white70)),
@@ -4932,6 +5736,35 @@ class _StudentHomeState extends State<StudentHome> {
   Future<void> _syncProfileToCloud() async {
     if (!supabaseConfigured) return;
     await _activateAccountStorage();
+    // Only student accounts own personal learning data. Other roles may
+    // update their profile identity, but must never sync student plans/results.
+    if (widget.initialRole != 'student') {
+      final client = Supabase.instance.client;
+      final user = client.auth.currentUser;
+      if (user == null) return;
+      try {
+        final remote = await client.from('profiles')
+            .select('display_name')
+            .eq('id', user.id)
+            .maybeSingle();
+        if (remote != null && mounted) {
+          final remoteName = (remote['display_name'] ?? '').toString().trim();
+          if (remoteName.isNotEmpty && (student == 'Demo Öğrenci' || student.isEmpty)) {
+            setState(() => student = remoteName);
+          }
+        }
+        await _save();
+      } on PostgrestException catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Profil bilgisi alınamadı: ${e.message}')),
+        );
+      } catch (_) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Profil bilgisi eşitlenemedi.')),
+        );
+      }
+      return;
+    }
     final client = Supabase.instance.client;
     final user = client.auth.currentUser;
     if (user == null) return;
@@ -5345,33 +6178,51 @@ class _StudentHomeState extends State<StudentHome> {
   Future<void> _syncTopicsToCloud() async {
     final user = supabaseConfigured ? Supabase.instance.client.auth.currentUser : null;
     if (user == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önce KOCIO hesabına giriş yapmalısın.')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Önce KOCIO hesabına giriş yapmalısın.')),
+      );
       return;
     }
     if (topics.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Eşitlenecek konu ilerlemesi bulunmuyor.')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Eşitlenecek konu ilerlemesi bulunmuyor.')),
+      );
       return;
     }
     var saved = 0;
     var unmatched = 0;
-    for (final topic in topics) {
-      final topicId = await _resolveTopicId(topic);
-      if (topicId == null) { unmatched++; continue; }
-      await Supabase.instance.client.from('student_topic_progress').upsert({
-        'student_user_id': user.id,
-        'topic_id': topicId,
-        'progress_percent': topic.completed ? 100 : topic.percent,
-        'questions_solved': topic.questionsSolved,
-        'correct_count': topic.correctCount,
-        'wrong_count': topic.wrongCount,
-        'empty_count': topic.emptyCount,
-        'last_studied_at': topic.lastStudiedAt ?? DateTime.now().toUtc().toIso8601String(),
-      }, onConflict: 'student_user_id,topic_id');
-      saved++;
+    try {
+      for (final topic in topics) {
+        final topicId = await _resolveTopicId(topic);
+        if (topicId == null) {
+          unmatched++;
+          continue;
+        }
+        await Supabase.instance.client.from('student_topic_progress').upsert({
+          'student_user_id': user.id,
+          'topic_id': topicId,
+          'progress_percent': topic.completed ? 100 : topic.percent,
+          'questions_solved': topic.questionsSolved,
+          'correct_count': topic.correctCount,
+          'wrong_count': topic.wrongCount,
+          'empty_count': topic.emptyCount,
+          'last_studied_at': topic.lastStudiedAt ?? DateTime.now().toUtc().toIso8601String(),
+        }, onConflict: 'student_user_id,topic_id');
+        saved++;
+      }
+      await _save();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('${saved} konu buluta aktarıldı.${unmatched > 0 ? ' ${unmatched} konu katalogla eşleşmedi; yerel kaydı korundu.' : ''}'),
+      ));
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Konu eşitleme başarısız: ${e.message}')),
+      );
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Konu ilerlemesi eşitlenemedi. Yerel kayıtların korundu.')),
+      );
     }
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('${saved} konu buluta aktarıldı.${unmatched > 0 ? ' ${unmatched} konu katalogla eşleşmedi; yerel kaydı korundu.' : ''}'),
-    ));
   }
 
   Map<String, dynamic> _buildLocalBackup() => {
@@ -5480,7 +6331,92 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+  Future<void> _editRoleProfile() async {
+    final name = TextEditingController(text: student);
+    final roleLabel = switch (widget.initialRole) {
+      'institution_admin' => 'Kurum yöneticisi',
+      'coach' => 'Koç',
+      'parent' => 'Veli',
+      _ => 'Hesap',
+    };
+    final institutionLabel = widget.initialRole == 'institution_admin'
+        ? adminInstitutionName
+        : institutionName;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: Row(children: [
+          const CircleAvatar(backgroundColor: Color(0xFFEAF2FF), child: Icon(Icons.manage_accounts_outlined, color: navy)),
+          const SizedBox(width: 10),
+          Expanded(child: Text('$roleLabel profili', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: navy))),
+        ]),
+        content: SizedBox(
+          width: 440,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            TextField(controller: name, decoration: const InputDecoration(labelText: 'Ad soyad / görünen ad')),
+            if (widget.initialRole == 'institution_admin') ...[
+              const SizedBox(height: 12),
+              InputDecorator(
+                decoration: const InputDecoration(labelText: 'Yönetilen kurum'),
+                child: Text(institutionLabel.isEmpty ? 'Kurum bilgisi yükleniyor…' : institutionLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
+              ),
+              const SizedBox(height: 8),
+              const Text('Kurum üyeleri, koç ve veli davetleri ile sınıf işlemleri Kurum yönetimi ekranından yapılır.',
+                style: TextStyle(fontSize: 12, color: Colors.blueGrey)),
+            ] else if (institutionLabel.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              InputDecorator(
+                decoration: const InputDecoration(labelText: 'Bağlı kurum'),
+                child: Text(institutionLabel, style: const TextStyle(fontWeight: FontWeight.w700, color: navy)),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Text(
+              Supabase.instance.client.auth.currentUser?.email ?? '',
+              style: const TextStyle(fontSize: 12, color: Colors.blueGrey),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Kaydet')),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      final displayName = name.text.trim().isEmpty ? roleLabel : name.text.trim();
+      setState(() => student = displayName);
+      await _save();
+      final user = Supabase.instance.client.auth.currentUser;
+      if (supabaseConfigured && user != null) {
+        try {
+          await Supabase.instance.client.from('profiles').update({
+            'display_name': displayName,
+          }).eq('id', user.id);
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Profil bilgileri kaydedildi.')),
+          );
+        } on PostgrestException catch (e) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Profil kaydedilemedi: ${e.message}')),
+          );
+        } catch (_) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Profil kaydedilemedi. Daha sonra tekrar dene.')),
+          );
+        }
+      }
+    }
+    name.dispose();
+  }
+
   Future<void> _editProfile() async {
+    if (widget.initialRole != 'student') {
+      await _editRoleProfile();
+      return;
+    }
     await _loadExamCatalog();
     if (!mounted) return;
     final name = TextEditingController(text: student);
@@ -5649,6 +6585,9 @@ class _StudentHomeState extends State<StudentHome> {
                   OutlinedButton.icon(onPressed: _syncTopicsToCloud, icon: const Icon(Icons.menu_book_outlined), label: const Text('Konuları eşitle')),
                   OutlinedButton.icon(onPressed: _syncExamsToCloud, icon: const Icon(Icons.bar_chart_outlined), label: const Text('Denemeleri eşitle')),
                   OutlinedButton.icon(onPressed: _syncStudentTasksToCloud, icon: const Icon(Icons.checklist_outlined), label: const Text('Günlük görevler')),
+                  OutlinedButton.icon(onPressed: _syncWeekPlanToCloud, icon: const Icon(Icons.calendar_month_outlined), label: const Text('Haftalık plan')),
+                  OutlinedButton.icon(onPressed: _syncStudentNotesToCloud, icon: const Icon(Icons.note_alt_outlined), label: const Text('Notlar')),
+                  OutlinedButton.icon(onPressed: _syncFocusSessionsToCloud, icon: const Icon(Icons.timer_outlined), label: const Text('Odak geçmişi')),
                 ],
               ),
             ])),

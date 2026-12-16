@@ -9,7 +9,9 @@ KOCIO is a student study-planning and coaching app foundation built with Flutter
 - Topic progress and exam/net tracking
 - Focus sessions and coaching notes
 - Progress report copy workflow
-- Coach panel preview using the current device's local data
+- Supabase-backed institution coach roster, student reports and coach task assignment
+- Institution invitation, parent consent and independent coach connection flows
+- Role-aware account/workspace routing, including platform administration
 
 ## Build
 
@@ -17,7 +19,7 @@ Run locally with `flutter pub get` and `flutter run`, or use `.github/workflows/
 
 ## Data and backend status
 
-The app currently stores records locally with SharedPreferences. It is **not** connected to production authentication, a shared cloud database, a coach account, an institution roster or remote task assignment. The displayed student code is a device-local identifier only; it is not a login or invitation credential.
+The app uses Supabase Auth and a shared Supabase database for account identity, active memberships, role-aware workspaces, institution rosters, invitations, coach/student relationships, guardian consent, coach tasks, exam records and catalog-backed topic progress. SharedPreferences remains the local cache and offline store. Signed-in student workspaces now restore cloud learning records on account load. Uploading local changes remains explicit for daily tasks, weekly plans, notes, focus sessions, exams and topic progress; complete bidirectional sync, deletion tombstones and conflict resolution are still pending. The displayed local student code is a device-local identifier only; it is not a login or invitation credential.
 
 See [the shared backend contract](../docs/backend-contract.md) for the proposed roles, API surface, sync rules and security requirements. This is a design baseline, not a deployed service.
 
@@ -40,4 +42,4 @@ flutter build apk --release \
 
 Never use the Supabase service-role key in a mobile app or GitHub build variables. It bypasses Row Level Security. The public client key is designed for client use only when RLS is correctly configured.
 
-Authentication UI does not yet migrate local student records, assign institution roles, or connect coach/student screens to remote records. Those require the database migrations to be applied to a real project and trusted onboarding flows to be configured.
+Authentication and selected coach/student flows are connected to Supabase. Local-to-account migration, fully automatic bidirectional synchronization and conflict resolution still need dedicated implementation and end-to-end validation. Institution roles must continue to be granted only through trusted invitation and server-side membership flows.

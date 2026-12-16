@@ -1,6 +1,6 @@
 # KOCIO Shared Backend Contract
 
-**Status:** design baseline only. No production API or backend provider is connected.
+**Status:** provider-neutral contract and target architecture. The current Flutter client already uses Supabase Auth, PostgREST tables, RLS-protected queries and role-scoped RPCs; this document describes the intended contract, not a claim that the backend is unimplemented.
 
 This contract defines the boundary between the Flutter student app, future coach web panel and institution workspace. It is provider-neutral until identity and hosting choices are made.
 
@@ -81,4 +81,4 @@ Roster responses must be institution-scoped, paginated and limited to fields nee
 
 ## Current implementation boundary
 
-The Flutter app stores records locally with SharedPreferences. The in-app coach panel is a preview of the current device's student data. Production authentication, shared roster, remote assignment, cloud sync and API endpoints are not implemented by this design document.
+The Flutter app uses Supabase for authentication and role/workspace resolution, institution and independent-coach rosters, invitation and consent flows, coach task assignment, exam/topic records, and selected student planning data. SharedPreferences remains the local cache and offline store. Some data classes still require explicit/manual synchronization, and the client does not yet implement a complete versioned conflict-resolution and deletion-tombstone protocol described above. Coach and guardian reporting must use the catalog-backed `student_topic_progress` source, with legacy `topic_progress` retained only as a fallback for unmigrated records.
