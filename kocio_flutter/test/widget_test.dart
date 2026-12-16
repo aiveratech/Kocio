@@ -112,7 +112,11 @@ void main() {
     expect(find.text('Kurum yönetim merkezi'), findsOneWidget);
     expect(find.text('KURUM YÖNETİM PANELİ'), findsOneWidget);
     expect(find.text('ÖĞRENCİ YÖNETİMİ'), findsOneWidget);
+    await tester.ensureVisible(find.text('KOÇ YÖNETİMİ'));
+    await tester.pumpAndSettle();
     expect(find.text('KOÇ YÖNETİMİ'), findsOneWidget);
+    await tester.ensureVisible(find.text('SINIF VE ŞUBE YÖNETİMİ'));
+    await tester.pumpAndSettle();
     expect(find.text('SINIF VE ŞUBE YÖNETİMİ'), findsOneWidget);
     expect(find.text('KOCIO KOÇ PANELİ'), findsNothing);
     expect(find.text('Canlı koç bağlantısı'), findsNothing);
