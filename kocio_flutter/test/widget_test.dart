@@ -158,9 +158,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('VELİ PANELİ'), findsOneWidget);
-    expect(find.text('Öğrenci raporları'), findsOneWidget);
-    expect(find.text('Raporları görüntüle'), findsOneWidget);
+    expect(find.text('VELİ GELİŞİM MERKEZİ'), findsOneWidget);
+    expect(find.text('Öğrencilerim'), findsOneWidget);
+    expect(find.text('Henüz bağlı öğrenci yok'), findsOneWidget);
+    expect(find.text('Öğrenci bağlantısı ekle'), findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('Ana sayfa'), findsNothing);
     expect(find.text('Planım'), findsNothing);
