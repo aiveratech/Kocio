@@ -3761,6 +3761,27 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+  Future<List<Map<String, dynamic>>> _loadParentDashboardReports() async {
+    final client = supabaseConfigured ? Supabase.instance.client : null;
+    final user = client?.auth.currentUser;
+    if (client == null || user == null) return [];
+    final membership = await client
+        .from('memberships')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('role', 'parent')
+        .eq('status', 'active')
+        .limit(1);
+    final hasInstitutionParentMembership = (membership as List).isNotEmpty;
+    final institutionReports = hasInstitutionParentMembership
+        ? await client.rpc('get_guardian_student_reports') as List
+        : <dynamic>[];
+    final consentedReports = await client.rpc('get_consented_student_reports') as List;
+    return mergeParentReportRows(institutionReports, consentedReports)
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList();
+  }
+
   Future<void> _openParentReports() async {
     final client = supabaseConfigured ? Supabase.instance.client : null;
     final user = client?.auth.currentUser;
