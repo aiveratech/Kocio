@@ -2403,18 +2403,15 @@ class _StudentHomeState extends State<StudentHome> {
           backgroundColor: Colors.white,
           foregroundColor: navy,
           elevation: 0,
-          title: const Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('KOCIO', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1, color: navy)),
-              Text('Veli çalışma alanı', style: TextStyle(fontSize: 11, color: Colors.blueGrey)),
-            ],
-          ),
+          title: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('KOCIO', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1, color: navy)),
+            Text('Veli çalışma alanı', style: TextStyle(fontSize: 11, color: Colors.blueGrey)),
+          ]),
           actions: [
             IconButton(
-              tooltip: 'Öğrenci raporlarını görüntüle',
-              onPressed: _openParentReports,
-              icon: const Icon(Icons.assessment_outlined),
+              tooltip: 'Raporları yenile',
+              onPressed: () => setState(() {}),
+              icon: const Icon(Icons.refresh),
             ),
             PopupMenuButton<String>(
               tooltip: 'Veli hesabı',
@@ -2422,114 +2419,140 @@ class _StudentHomeState extends State<StudentHome> {
               onSelected: (value) {
                 if (value == 'guardian') _manageGuardianLink();
                 if (value == 'profile') _editProfile();
-                if (value == 'account') {
-                  showDialog<void>(
-                    context: context,
-                    builder: (_) => AccountAccessDialog(
-                      onAuthenticated: _syncProfileToCloud,
-                      onSignedOut: _handleSignedOut,
-                    ),
-                  );
-                }
+                if (value == 'account') showDialog<void>(context: context, builder: (_) => AccountAccessDialog(onAuthenticated: _syncProfileToCloud, onSignedOut: _handleSignedOut));
               },
               itemBuilder: (_) => const [
-                PopupMenuItem(
-                  value: 'guardian',
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.group_add_outlined),
-                    title: Text('Öğrenci davet kodu gir'),
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'profile',
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.edit_outlined),
-                    title: Text('Veli profili'),
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'account',
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.security_outlined),
-                    title: Text('Hesap ve güvenlik'),
-                  ),
-                ),
+                PopupMenuItem(value: 'guardian', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.group_add_outlined), title: Text('Öğrenci davet kodu gir'))),
+                PopupMenuItem(value: 'profile', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.edit_outlined), title: Text('Veli profili'))),
+                PopupMenuItem(value: 'account', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.security_outlined), title: Text('Hesap ve güvenlik'))),
               ],
             ),
           ],
         ),
         body: SafeArea(
           child: loaded
-              ? ListView(
-                  padding: const EdgeInsets.all(18),
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(22),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(colors: [navy, blue]),
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(Icons.family_restroom_outlined, color: Colors.white, size: 34),
-                          SizedBox(height: 14),
-                          Text('VELİ PANELİ', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
-                          SizedBox(height: 6),
-                          Text(
-                            'Bağlı öğrencilerinin akademik gelişimini ve çalışma raporlarını takip et.',
-                            style: TextStyle(color: Colors.white70, height: 1.4),
+              ? FutureBuilder<List<Map<String, dynamic>>>(
+                  future: _loadParentDashboardReports(),
+                  builder: (context, snapshot) {
+                    final reports = snapshot.data ?? const <Map<String, dynamic>>[];
+                    return ListView(
+                      padding: const EdgeInsets.all(18),
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(22),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(colors: [navy, blue]),
+                            borderRadius: BorderRadius.circular(24),
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(18),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const Row(
-                              children: [
-                                Icon(Icons.assessment_outlined, color: blue),
-                                SizedBox(width: 9),
-                                Expanded(child: Text('Öğrenci raporları', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: navy))),
-                              ],
-                            ),
+                          child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Icon(Icons.family_restroom_outlined, color: Colors.white, size: 34),
+                            SizedBox(height: 14),
+                            Text('VELİ GELİŞİM MERKEZİ', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
+                            SizedBox(height: 6),
+                            Text('Bağlı öğrencilerinin akademik gelişimini ve çalışma düzenini tek ekrandan takip et.', style: TextStyle(color: Colors.white70, height: 1.4)),
+                          ]),
+                        ),
+                        const SizedBox(height: 18),
+                        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                          const Text('Öğrencilerim', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: navy)),
+                          Text('${reports.length} öğrenci', style: const TextStyle(color: Colors.blueGrey, fontSize: 12)),
+                        ]),
+                        const SizedBox(height: 10),
+                        if (snapshot.connectionState == ConnectionState.waiting)
+                          const Center(child: Padding(padding: EdgeInsets.all(28), child: CircularProgressIndicator()))
+                        else if (snapshot.hasError)
+                          Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
+                            const Text('Öğrenci raporları yüklenemedi.', style: TextStyle(fontWeight: FontWeight.w700)),
                             const SizedBox(height: 8),
-                            const Text('Deneme sonuçları, konu ilerlemesi, haftalık program ve odak çalışmalarını görüntüle.'),
-                            const SizedBox(height: 14),
-                            FilledButton.icon(
-                              onPressed: _openParentReports,
-                              icon: const Icon(Icons.visibility_outlined),
-                              label: const Text('Raporları görüntüle'),
-                            ),
-                          ],
+                            OutlinedButton.icon(onPressed: () => setState(() {}), icon: const Icon(Icons.refresh), label: const Text('Yeniden dene')),
+                          ])))
+                        else if (reports.isEmpty)
+                          Card(child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            const Icon(Icons.school_outlined, color: blue, size: 30),
+                            const SizedBox(height: 8),
+                            const Text('Henüz bağlı öğrenci yok', style: TextStyle(fontWeight: FontWeight.w900, color: navy, fontSize: 17)),
+                            const SizedBox(height: 5),
+                            const Text('Öğrencinin paylaştığı veli davet kodunu kullanarak bağlantı kurabilirsin.'),
+                            const SizedBox(height: 12),
+                            FilledButton.icon(onPressed: _manageGuardianLink, icon: const Icon(Icons.person_add_alt_1), label: const Text('Öğrenci bağlantısı ekle')),
+                          ])))
+                        else
+                          ...reports.map((report) {
+                            final exams = List<Map<String, dynamic>>.from((report['exams'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+                            final tasks = List<Map<String, dynamic>>.from((report['tasks'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+                            final focus = List<Map<String, dynamic>>.from((report['focus_sessions'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+                            final topics = List<Map<String, dynamic>>.from((report['topics'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+                            final weeks = List<Map<String, dynamic>>.from((report['week_plan'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+                            final totalFocus = focus.fold<int>(0, (sum, row) => sum + ((row['minutes'] as num?)?.toInt() ?? 0));
+                            final completed = tasks.where((row) => row['status']?.toString() == 'completed').length;
+                            final weeklyStart = DateTime.now().subtract(const Duration(days: 6));
+                            final weeklyMinutes = focus.where((row) {
+                              final date = DateTime.tryParse((row['session_date'] ?? '').toString());
+                              return date != null && !date.isBefore(DateTime(weeklyStart.year, weeklyStart.month, weeklyStart.day));
+                            }).fold<int>(0, (sum, row) => sum + ((row['minutes'] as num?)?.toInt() ?? 0));
+                            final goal = (report['exam_goal'] ?? '').toString().trim();
+                            return Card(
+                              margin: const EdgeInsets.only(bottom: 14),
+                              clipBehavior: Clip.antiAlias,
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  Row(children: [
+                                    const CircleAvatar(backgroundColor: Color(0xFFEAF2FF), child: Icon(Icons.school_outlined, color: blue)),
+                                    const SizedBox(width: 11),
+                                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                      Text((report['student_name'] ?? 'Öğrenci').toString(), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: navy)),
+                                      Text(goal.isEmpty ? 'Hedef: Belirtilmedi' : 'Hedef: $goal', style: const TextStyle(fontSize: 12, color: Colors.blueGrey)),
+                                    ])),
+                                    const Icon(Icons.verified_user_outlined, color: blue),
+                                  ]),
+                                  const SizedBox(height: 14),
+                                  GridView.count(
+                                    crossAxisCount: 2,
+                                    shrinkWrap: true,
+                                    physics: const NeverScrollableScrollPhysics(),
+                                    mainAxisSpacing: 8,
+                                    crossAxisSpacing: 8,
+                                    childAspectRatio: 2.35,
+                                    children: [
+                                      _parentMetric('Deneme', '${exams.length}'),
+                                      _parentMetric('Haftalık odak', '${(weeklyMinutes / 60).toStringAsFixed(1)} sa'),
+                                      _parentMetric('Görev', '$completed / ${tasks.length}'),
+                                      _parentMetric('Toplam odak', '${(totalFocus / 60).toStringAsFixed(1)} sa'),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  ExpansionTile(
+                                    tilePadding: EdgeInsets.zero,
+                                    childrenPadding: const EdgeInsets.only(bottom: 8),
+                                    title: const Text('Akademik gelişim raporu', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                                    subtitle: const Text('Deneme, konu, program ve çalışma kayıtları'),
+                                    children: [
+                                      ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.bar_chart, color: blue), title: const Text('Deneme ve net analizleri'), subtitle: Text(exams.isEmpty ? 'Henüz deneme kaydı yok.' : exams.take(5).map(_formatExamReport).join('\\n\\n'))),
+                                      ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.menu_book_outlined, color: blue), title: const Text('Konu ilerlemesi'), subtitle: Text(topics.isEmpty ? 'Henüz konu kaydı yok.' : topics.take(12).map((e) => '${e['subject']}: ${e['topic']} · %${e['percent'] ?? 0}').join('\\n'))),
+                                      ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.task_alt, color: blue), title: const Text('Çalışma görevleri'), subtitle: Text(tasks.isEmpty ? 'Görev kaydı yok.' : tasks.take(10).map((e) => '${e['title']} · ${e['subject']} · ${e['minutes']} dk').join('\\n'))),
+                                      ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.calendar_month, color: blue), title: const Text('Haftalık program'), subtitle: Text(weeks.isEmpty ? 'Program kaydı yok.' : weeks.take(10).map((e) => '${e['day']} · ${e['subject']} · ${e['task']}').join('\\n'))),
+                                      ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.timer_outlined, color: blue), title: const Text('Odak çalışmaları'), subtitle: Text(focus.isEmpty ? 'Henüz odak kaydı yok.' : '${focus.length} oturum · toplam $totalFocus dakika')),
+                                    ],
+                                  ),
+                                ]),
+                              ),
+                            );
+                          }),
+                        Card(
+                          child: ListTile(
+                            leading: const CircleAvatar(backgroundColor: Color(0xFFEAF2FF), child: Icon(Icons.person_add_alt_1, color: blue)),
+                            title: const Text('Öğrenci bağlantısı ekle', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                            subtitle: const Text('Öğrencinin paylaştığı veli davet kodunu kullan.'),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: _manageGuardianLink,
+                          ),
                         ),
-                      ),
-                    ),
-                    Card(
-                      child: ListTile(
-                        leading: const CircleAvatar(
-                          backgroundColor: Color(0xFFEAF2FF),
-                          child: Icon(Icons.group_add_outlined, color: blue),
-                        ),
-                        title: const Text('Öğrenci bağlantısı ekle', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
-                        subtitle: const Text('Öğrencinin paylaştığı veli davet kodunu kullan.'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: _manageGuardianLink,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Gizlilik: Yalnızca kurum eşleştirmesi veya öğrencinin aktif onayı bulunan öğrencilere ait raporlar gösterilir.',
-                      style: TextStyle(fontSize: 12, height: 1.4, color: Colors.blueGrey),
-                    ),
-                  ],
+                        const SizedBox(height: 8),
+                        const Text('Gizlilik: Yalnızca kurum eşleştirmesi veya öğrencinin aktif onayı bulunan öğrencilerin raporları gösterilir.', style: TextStyle(fontSize: 12, height: 1.4, color: Colors.blueGrey)),
+                      ],
+                    );
+                  },
                 )
               : const Center(child: CircularProgressIndicator()),
         ),
