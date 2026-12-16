@@ -3777,7 +3777,7 @@ class _StudentHomeState extends State<StudentHome> {
               .order('created_at', ascending: false)
               .limit(100);
       final feedbackByStudent = <String, List<Map<String, dynamic>>>{};
-      for (final raw in feedbackRows as List) {
+      for (final raw in feedbackRows) {
         final row = Map<String, dynamic>.from(raw as Map);
         final key = row['student_user_id'].toString();
         feedbackByStudent.putIfAbsent(key, () => []).add(row);
