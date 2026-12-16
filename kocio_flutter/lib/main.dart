@@ -3748,6 +3748,53 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+  Future<void> _createInstitutionRoleInvite(String role) async {
+    if (adminInstitutionId == null) return;
+    final roleLabels = {'parent': 'Veli', 'coach': 'Koç', 'student': 'Öğrenci'};
+    final label = roleLabels[role] ?? 'Kullanıcı';
+    try {
+      final code = await Supabase.instance.client.rpc(
+        'create_institution_invite_for_workspace',
+        params: {
+          'p_institution_id': adminInstitutionId,
+          'p_role': role,
+        },
+      ) as String;
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text('$label davet kodu hazır'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Bu kod 7 gün geçerlidir. $label hesabı oluşturulurken kullanılmalıdır.'),
+              const SizedBox(height: 12),
+              SelectableText(code, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 2)),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: code));
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Davet kodu kopyalandı.')));
+              },
+              child: const Text('Kodu kopyala'),
+            ),
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Kapat')),
+          ],
+        ),
+      );
+      await _loadInstitutionAdminData();
+    } on PostgrestException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Veli daveti oluşturulamadı: ${e.message}')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Veli daveti oluşturulamadı. Bağlantıyı kontrol et.')));
+    }
+  }
+
   Future<void> _assignGuardianStudent() async {
     if (adminInstitutionId == null || institutionParents.isEmpty || institutionStudents.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Eşleştirme için kurumda en az bir veli ve bir öğrenci bulunmalı.')));
@@ -4752,6 +4799,11 @@ class _StudentHomeState extends State<StudentHome> {
           const Text('VELİ VE EŞLEŞTİRME', style: TextStyle(fontWeight: FontWeight.w900, color: navy)),
           const SizedBox(height: 8),
           Text('${institutionParents.length} kayıtlı veli'),
+          OutlinedButton.icon(
+            onPressed: () => _createInstitutionRoleInvite('parent'),
+            icon: const Icon(Icons.mail_outline),
+            label: const Text('Veli daveti oluştur'),
+          ),
           OutlinedButton.icon(
             onPressed: _assignGuardianStudent,
             icon: const Icon(Icons.family_restroom),
