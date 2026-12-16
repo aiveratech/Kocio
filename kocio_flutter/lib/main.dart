@@ -3768,11 +3768,13 @@ class _StudentHomeState extends State<StudentHome> {
                 final weeks = List<Map<String, dynamic>>.from((report['week_plan'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
                 final focus = List<Map<String, dynamic>>.from((report['focus_sessions'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
                 final totalFocus = focus.fold<int>(0, (sum, row) => sum + ((row['minutes'] as num?)?.toInt() ?? 0));
+                final rawExamGoal = (report['exam_goal'] ?? '').toString().trim();
+                final examGoal = rawExamGoal.isEmpty ? 'Belirtilmedi' : rawExamGoal;
                 return Card(
                   child: ExpansionTile(
                     leading: const Icon(Icons.school_outlined, color: blue),
                     title: Text((report['student_name'] ?? 'Öğrenci').toString(), style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
-                    subtitle: Text('Hedef: ${report['exam_goal'] ?? 'Belirtilmedi'} · Deneme: ${exams.length} · Odak: ${totalFocus} dk'),
+                    subtitle: Text('Hedef: $examGoal · Deneme: ${exams.length} · Odak: ${totalFocus} dk'),
                     children: [
                       if ((report['target_note'] as String?)?.isNotEmpty == true)
                         ListTile(title: const Text('Öğrenci hedefi'), subtitle: Text(report['target_note'] as String)),
