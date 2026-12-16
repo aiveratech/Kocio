@@ -3256,68 +3256,6 @@ class _StudentHomeState extends State<StudentHome> {
     if (saved == true && mounted) await _loadInstitutionAdminData();
   }
 
-  Future<void> _createInstitutionInvite() async {
-    if (!supabaseConfigured || Supabase.instance.client.auth.currentUser == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önce kurum yöneticisi hesabıyla giriş yapmalısın.')));
-      return;
-    }
-    String role = 'student';
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(builder: (dialogContext, refresh) => AlertDialog(
-        title: const Text('Kurum davet kodu oluştur'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('Kod 7 gün geçerlidir ve yalnızca bir kişi tarafından kullanılabilir.'),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            value: role,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Üye türü'),
-            items: const [
-              DropdownMenuItem(value: 'student', child: Text('Öğrenci')),
-              DropdownMenuItem(value: 'coach', child: Text('Koç')),
-              DropdownMenuItem(value: 'parent', child: Text('Veli')),
-            ],
-            onChanged: (value) => refresh(() => role = value ?? 'student'),
-          ),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç')),
-          FilledButton(onPressed: () async {
-            try {
-              if (adminInstitutionId == null) throw Exception('Önce kurum verilerini yükle.');
-              final code = await Supabase.instance.client.rpc('create_institution_invite_for_workspace', params: {'p_institution_id': adminInstitutionId, 'p_role': role});
-              if (!dialogContext.mounted) return;
-              Navigator.pop(dialogContext);
-              await _loadInstitutionAdminData();
-              await showDialog<void>(context: context, builder: (codeContext) => AlertDialog(
-                title: const Text('Davet kodun hazır'),
-                content: Column(mainAxisSize: MainAxisSize.min, children: [
-                  SelectableText(code.toString(), textAlign: TextAlign.center, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, letterSpacing: 2, color: navy)),
-                  const SizedBox(height: 10),
-                  const Text('Bu kodu ilgili kişiye gönder. Kod 7 gün sonra sona erer ve tek kullanımlıktır.'),
-                ]),
-                actions: [
-                  TextButton(onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: code.toString()));
-                    if (codeContext.mounted) Navigator.pop(codeContext);
-                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Davet kodu kopyalandı.')));
-                  }, child: const Text('Kodu kopyala')),
-                  TextButton(onPressed: () => Navigator.pop(codeContext), child: const Text('Kapat')),
-                ],
-              ));
-            } on PostgrestException catch (e) {
-              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Davet kodu oluşturulamadı: ${e.message}')));
-            } catch (e) {
-              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Davet kodu oluşturulamadı: $e')));
-            }
-          }, child: const Text('Kod oluştur')),
-        ],
-      )),
-    );
-  }
-
-
   Future<void> _revokeInstitutionInvite(Map<String, dynamic> invite) async {
     final institutionId = adminInstitutionId;
     if (institutionId == null) return;
@@ -4649,29 +4587,6 @@ class _StudentHomeState extends State<StudentHome> {
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Koç görevleri alınamadı.')));
     }
-  }
-
-  Widget _institutionMemberGroup(String title, List<Map<String, dynamic>> members, IconData icon) {
-    return ExpansionTile(
-      leading: Icon(icon, color: blue, size: 20),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-      trailing: Chip(label: Text('${members.length}')),
-      children: members.isEmpty
-          ? [const ListTile(dense: true, title: Text('Bu rolde henüz aktif üye yok.', style: TextStyle(color: Colors.blueGrey)))]
-          : members.map((member) {
-              final name = (member['display_name'] ?? '').toString().trim();
-              return ListTile(
-                dense: true,
-                leading: CircleAvatar(
-                  radius: 16,
-                  backgroundColor: const Color(0xFFEAF2FF),
-                  child: Icon(icon, size: 17, color: blue),
-                ),
-                title: Text(name.isEmpty ? 'İsimsiz üye' : name),
-                subtitle: Text('Üye hesabı'),
-              );
-            }).toList(),
-    );
   }
 
   Widget _coachPreview() => ListView(
