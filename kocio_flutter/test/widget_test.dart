@@ -118,6 +118,11 @@ void main() {
     await tester.scrollUntilVisible(find.text('SINIF VE ŞUBE YÖNETİMİ'), 300);
     await tester.pumpAndSettle();
     expect(find.text('SINIF VE ŞUBE YÖNETİMİ'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('VELİ VE EŞLEŞTİRME'), 300);
+    await tester.pumpAndSettle();
+    expect(find.text('VELİ VE EŞLEŞTİRME'), findsOneWidget);
+    expect(find.text('Veli daveti oluştur'), findsOneWidget);
+    expect(find.text('Veli-öğrenci eşleştir'), findsOneWidget);
     expect(find.text('KOCIO KOÇ PANELİ'), findsNothing);
     expect(find.text('Canlı koç bağlantısı'), findsNothing);
     expect(find.byType(NavigationBar), findsNothing);
