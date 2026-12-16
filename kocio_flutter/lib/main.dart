@@ -4696,75 +4696,64 @@ class _StudentHomeState extends State<StudentHome> {
         if (cloudCoachStudents.isNotEmpty) ...[
           const Divider(height: 24),
           Text('${cloudCoachStudents.length} atanmış öğrenci', style: const TextStyle(fontWeight: FontWeight.w800)),
-          ...cloudCoachStudents.map((item) => ListTile(
-            contentPadding: EdgeInsets.zero,
-            onTap: () => _openCloudStudentDetail(item),
-            leading: const CircleAvatar(child: Icon(Icons.school_outlined)),
-            title: Text((item['display_name'] as String?)?.isNotEmpty == true ? item['display_name'] as String : 'İsimsiz öğrenci'),
-            subtitle: Text('${item['exam_goal'] ?? 'Sınav hedefi yok'} • ${item['target_note'] ?? 'Hedef belirtilmedi'}'),
-            trailing: Wrap(children: [
-              if (item['independent_link'] == true)
-                IconButton(tooltip: 'Akademik rapor', icon: const Icon(Icons.assessment_outlined, color: blue), onPressed: () => _showIndependentCoachStudentReport(item)),
-              IconButton(tooltip: 'Haftalık rapor', icon: const Icon(Icons.summarize_outlined, color: blue), onPressed: () => _showWeeklyStudentReport(item)),
-              IconButton(tooltip: 'Çalışma planı oluştur', icon: const Icon(Icons.auto_awesome, color: blue), onPressed: () => _createSuggestedCoachPlan(item)),
-              IconButton(tooltip: 'Geri bildirim gönder', icon: const Icon(Icons.rate_review_outlined, color: blue), onPressed: () => _sendCloudFeedback(item)),
-              IconButton(tooltip: 'Görev ata', icon: const Icon(Icons.add_task, color: blue), onPressed: () => _assignCloudTask(item)),
-              IconButton(tooltip: 'Öğrenciyle sohbet', icon: const Icon(Icons.chat_outlined, color: blue), onPressed: () => _openCloudCoachChat(item)),
-            ]),
-          )),
-        ],
-      ]))),
-      ],
-      if (widget.initialRole == 'institution_admin') ...[
-      const SizedBox(height: 14),
-      Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(children: [
-            Icon(Icons.admin_panel_settings_outlined, color: blue),
-            SizedBox(width: 8),
-            Expanded(child: Text('Kurum yöneticisi paneli', style: TextStyle(fontWeight: FontWeight.w800, color: navy))),
-          ]),
-          const SizedBox(height: 6),
-          const Text('Kurum üyelerini görüntüle, öğrencileri koçlara ata ve mevcut atamaları yönet.'),
-          const SizedBox(height: 10),
-          SizedBox(width: double.infinity, child: FilledButton.icon(
-            onPressed: institutionLoading ? null : _loadInstitutionAdminData,
-            icon: institutionLoading ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.sync),
-            label: Text(institutionLoading ? 'Kurum yükleniyor...' : 'Kurum verilerini getir'),
-          )),
-          if (institutionError != null) Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(institutionError!, style: const TextStyle(color: Colors.blueGrey)),
-          ),
-          if (adminInstitutionId != null) ...[
-            const Divider(height: 22),
-            Text(adminInstitutionName, style: const TextStyle(fontWeight: FontWeight.w900, color: navy, fontSize: 17)),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              Chip(avatar: const Icon(Icons.supervisor_account, size: 16), label: Text('${institutionCoaches.length} koç')),
-              Chip(avatar: const Icon(Icons.school_outlined, size: 16), label: Text('${institutionStudents.length} öğrenci')),
-              Chip(avatar: const Icon(Icons.family_restroom, size: 16), label: Text('${institutionParents.length} veli')),
-              Chip(avatar: const Icon(Icons.link, size: 16), label: Text('${institutionAssignments.length} aktif atama')),
-            ]),
-            const SizedBox(height: 8),
-            Card(
-              margin: EdgeInsets.zero,
-              child: ExpansionTile(
-                leading: const Icon(Icons.groups_outlined, color: blue),
-                title: const Text('Kurum üyeleri', style: TextStyle(fontWeight: FontWeight.w800)),
-                subtitle: Text('${institutionCoaches.length + institutionStudents.length + institutionParents.length} aktif üye'),
+          ...cloudCoachStudents.map((item) => Card(
+            margin: const EdgeInsets.only(top: 8),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _institutionMemberGroup('Öğrenciler', institutionStudents, Icons.school_outlined),
-                  _institutionMemberGroup('Koçlar', institutionCoaches, Icons.supervisor_account_outlined),
-                  _institutionMemberGroup('Veliler', institutionParents, Icons.family_restroom_outlined),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => _openCloudStudentDetail(item),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const CircleAvatar(child: Icon(Icons.school_outlined)),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                (item['display_name'] as String?)?.isNotEmpty == true
+                                    ? item['display_name'] as String
+                                    : 'İsimsiz öğrenci',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                softWrap: true,
+                                style: const TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${item['exam_goal'] ?? 'Sınav hedefi yok'} • ${item['target_note'] ?? 'Hedef belirtilmedi'}',
+                                softWrap: true,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 20),
+                  Wrap(
+                    alignment: WrapAlignment.start,
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [
+                      if (item['independent_link'] == true)
+                        IconButton(tooltip: 'Akademik rapor', icon: const Icon(Icons.assessment_outlined, color: blue), onPressed: () => _showIndependentCoachStudentReport(item)),
+                      IconButton(tooltip: 'Haftalık rapor', icon: const Icon(Icons.summarize_outlined, color: blue), onPressed: () => _showWeeklyStudentReport(item)),
+                      IconButton(tooltip: 'Çalışma planı oluştur', icon: const Icon(Icons.auto_awesome, color: blue), onPressed: () => _createSuggestedCoachPlan(item)),
+                      IconButton(tooltip: 'Geri bildirim gönder', icon: const Icon(Icons.rate_review_outlined, color: blue), onPressed: () => _sendCloudFeedback(item)),
+                      IconButton(tooltip: 'Görev ata', icon: const Icon(Icons.add_task, color: blue), onPressed: () => _assignCloudTask(item)),
+                      IconButton(tooltip: 'Öğrenciyle sohbet', icon: const Icon(Icons.chat_outlined, color: blue), onPressed: () => _openCloudCoachChat(item)),
+                    ],
+                  ),
                 ],
               ),
             ),
-            SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
-              onPressed: _createInstitutionInvite,
-              icon: const Icon(Icons.key_outlined),
-              label: const Text('Üye davet kodu oluştur'),
-            )),
+          )),
             const SizedBox(height: 8),
             SizedBox(width: double.infinity, child: OutlinedButton.icon(
               onPressed: _studentExcelLoading ? null : _addSingleInstitutionStudent,
