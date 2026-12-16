@@ -1808,6 +1808,24 @@ class _AccountAccessDialogState extends State<AccountAccessDialog> {
     );
   }
 }
+Widget _parentMetric(String label, String value) {
+  return Container(
+    constraints: const BoxConstraints(minWidth: 112),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    decoration: BoxDecoration(
+      color: const Color(0xFFF3F7FF),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: navy)),
+        Text(label, style: const TextStyle(fontSize: 11, color: Colors.blueGrey)),
+      ],
+    ),
+  );
+}
+
 String _formatCumulativeExamAnalysis(List<Map<String, dynamic>> exams) {
   final subjects = <String, Map<String, int>>{};
   final topicTotals = <String, Map<String, Map<String, int>>>{};
@@ -3745,6 +3763,25 @@ class _StudentHomeState extends State<StudentHome> {
       final consentedReports =
           await client.rpc('get_consented_student_reports') as List;
       final reports = mergeParentReportRows(institutionReports, consentedReports);
+      final studentIds = reports
+          .map((row) => row['student_id']?.toString())
+          .whereType<String>()
+          .toSet()
+          .toList();
+      final feedbackRows = studentIds.isEmpty
+          ? <dynamic>[]
+          : await client
+              .from('coach_feedback')
+              .select('student_user_id,feedback,next_action,action_done,created_at')
+              .inFilter('student_user_id', studentIds)
+              .order('created_at', ascending: false)
+              .limit(100);
+      final feedbackByStudent = <String, List<Map<String, dynamic>>>{};
+      for (final raw in feedbackRows as List) {
+        final row = Map<String, dynamic>.from(raw as Map);
+        final key = row['student_user_id'].toString();
+        feedbackByStudent.putIfAbsent(key, () => []).add(row);
+      }
       if (!mounted) return;
       if (reports.isEmpty) {
         final emptyMessage = hasInstitutionParentMembership
@@ -3767,7 +3804,26 @@ class _StudentHomeState extends State<StudentHome> {
                 final tasks = List<Map<String, dynamic>>.from((report['tasks'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
                 final weeks = List<Map<String, dynamic>>.from((report['week_plan'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
                 final focus = List<Map<String, dynamic>>.from((report['focus_sessions'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+                final feedback = feedbackByStudent[report['student_id']?.toString()] ?? <Map<String, dynamic>>[];
                 final totalFocus = focus.fold<int>(0, (sum, row) => sum + ((row['minutes'] as num?)?.toInt() ?? 0));
+                final now = DateTime.now();
+                final weekStart = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 6));
+                final dailyFocus = List<int>.generate(7, (index) {
+                  final day = weekStart.add(Duration(days: index));
+                  return focus.where((row) {
+                    final parsed = DateTime.tryParse((row['session_date'] ?? '').toString());
+                    return parsed != null && parsed.year == day.year && parsed.month == day.month && parsed.day == day.day;
+                  }).fold<int>(0, (sum, row) => sum + ((row['minutes'] as num?)?.toInt() ?? 0));
+                });
+                final weeklyMinutes = dailyFocus.fold<int>(0, (sum, value) => sum + value);
+                final completedTasks = tasks.where((row) => row['status']?.toString() == 'completed').length;
+                final pendingTasks = tasks.length - completedTasks;
+                final recentExams = exams.take(5).toList().reversed.toList();
+                final examNets = recentExams.map((row) {
+                  final correct = (row['correct'] as num?)?.toDouble() ?? 0;
+                  final wrong = (row['wrong'] as num?)?.toDouble() ?? 0;
+                  return correct - wrong / 4;
+                }).toList();
                 final rawExamGoal = (report['exam_goal'] ?? '').toString().trim();
                 final examGoal = rawExamGoal.isEmpty ? 'Belirtilmedi' : rawExamGoal;
                 return Card(
@@ -3776,6 +3832,81 @@ class _StudentHomeState extends State<StudentHome> {
                     title: Text((report['student_name'] ?? 'Öğrenci').toString(), style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
                     subtitle: Text('Hedef: $examGoal · Deneme: ${exams.length} · Odak: ${totalFocus} dk'),
                     children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('HAFTALIK GELİŞİM ÖZETİ', style: TextStyle(fontWeight: FontWeight.w900, color: navy)),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                _parentMetric('Deneme', '${exams.length}'),
+                                _parentMetric('Haftalık odak', '${(weeklyMinutes / 60).toStringAsFixed(1)} sa'),
+                                _parentMetric('Görev', '$completedTasks / ${tasks.length}'),
+                                _parentMetric('Bekleyen', '$pendingTasks'),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+                            const Text('Son 7 gün çalışma süresi', style: TextStyle(fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 8),
+                            if (focus.isEmpty)
+                              const Text('Henüz haftalık odak verisi yok.', style: TextStyle(color: Colors.blueGrey))
+                            else
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: List.generate(7, (index) {
+                                  final maxValue = dailyFocus.fold<int>(1, (a, b) => a > b ? a : b);
+                                  final height = 12.0 + 48.0 * dailyFocus[index] / maxValue;
+                                  final day = weekStart.add(Duration(days: index));
+                                  const labels = ['P', 'S', 'Ç', 'P', 'C', 'C', 'P'];
+                                  return Expanded(
+                                    child: Column(
+                                      children: [
+                                        Text(dailyFocus[index] == 0 ? '' : '${dailyFocus[index]}', style: const TextStyle(fontSize: 10, color: Colors.blueGrey)),
+                                        Container(height: height, width: 18, decoration: BoxDecoration(color: dailyFocus[index] == 0 ? Colors.blueGrey.shade100 : blue, borderRadius: BorderRadius.circular(5))),
+                                        const SizedBox(height: 4),
+                                        Text(labels[day.weekday - 1], style: const TextStyle(fontSize: 10)),
+                                      ],
+                                    ),
+                                  );
+                                }),
+                              ),
+                            const SizedBox(height: 14),
+                            const Text('Deneme net eğilimi', style: TextStyle(fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 6),
+                            if (examNets.isEmpty)
+                              const Text('Karşılaştırma için henüz deneme verisi yok.', style: TextStyle(color: Colors.blueGrey))
+                            else
+                              Text(examNets.map((value) => value.toStringAsFixed(2)).join('  →  ')),
+                            const SizedBox(height: 14),
+                            const Text('Koç değerlendirmesi', style: TextStyle(fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 6),
+                            if (feedback.isEmpty)
+                              const Text('Henüz koç değerlendirmesi eklenmemiş.', style: TextStyle(color: Colors.blueGrey))
+                            else
+                              ...feedback.take(3).map((item) => Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(color: const Color(0xFFF3F7FF), borderRadius: BorderRadius.circular(10)),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text((item['feedback'] ?? '').toString()),
+                                      if ((item['next_action'] ?? '').toString().trim().isNotEmpty)
+                                        Text('Sonraki adım: ${item['next_action']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                                      Text(item['action_done'] == true ? 'Tamamlandı' : 'Takipte', style: const TextStyle(fontSize: 11, color: Colors.blueGrey)),
+                                    ],
+                                  ),
+                                ),
+                              )),
+                          ],
+                        ),
+                      ),
                       if ((report['target_note'] as String?)?.isNotEmpty == true)
                         ListTile(title: const Text('Öğrenci hedefi'), subtitle: Text(report['target_note'] as String)),
                 ListTile(title: const Text('Tüm denemelerde ders ve konu toplamı'), subtitle: Text(_formatCumulativeExamAnalysis(exams))),
