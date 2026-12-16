@@ -3761,6 +3761,7 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+  // Loads institution-managed and student-consented links for the inline guardian dashboard.
   Future<List<Map<String, dynamic>>> _loadParentDashboardReports() async {
     final client = supabaseConfigured ? Supabase.instance.client : null;
     final user = client?.auth.currentUser;
