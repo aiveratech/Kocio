@@ -4592,7 +4592,7 @@ class _StudentHomeState extends State<StudentHome> {
   Widget _coachPreview() => ListView(
     padding: const EdgeInsets.all(16),
     children: [
-      if (widget.initialRole == 'coach') ...[
+      if (widget.initialRole == 'coach' || widget.initialRole == 'institution_admin') ...[
         Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(gradient: const LinearGradient(colors: [navy, blue]), borderRadius: BorderRadius.circular(24)), child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Icon(Icons.supervisor_account, color: Colors.white, size: 32),
           SizedBox(height: 12),
