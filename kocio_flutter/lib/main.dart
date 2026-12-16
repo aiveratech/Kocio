@@ -2544,7 +2544,7 @@ class _StudentHomeState extends State<StudentHome> {
             ),
           ],
         ),
-        body: SafeArea(child: loaded ? _coachPreview() : const Center(child: CircularProgressIndicator())),
+        body: SafeArea(child: loaded ? _institutionAdminPreview() : const Center(child: CircularProgressIndicator())),
       );
     }
     return Scaffold(
@@ -4589,10 +4589,206 @@ class _StudentHomeState extends State<StudentHome> {
     }
   }
 
+  Widget _institutionAdminPreview() => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [navy, blue]),
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.apartment_outlined, color: Colors.white, size: 32),
+            const SizedBox(height: 12),
+            const Text('KURUM YÖNETİM PANELİ',
+                style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 5),
+            Text(
+              adminInstitutionName.isEmpty ? 'Kurumunu, kullanıcılarını ve sınıflarını yönet.' : adminInstitutionName,
+              style: const TextStyle(color: Colors.white70),
+            ),
+          ],
+        ),
+      ),
+      if (institutionError != null)
+        Card(child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Text(institutionError!, style: const TextStyle(color: Colors.redAccent)),
+        )),
+      const SizedBox(height: 12),
+      Row(children: [
+        Expanded(child: _institutionCountCard('Öğrenci', institutionStudents.length, Icons.school_outlined)),
+        const SizedBox(width: 8),
+        Expanded(child: _institutionCountCard('Koç', institutionCoaches.length, Icons.supervisor_account_outlined)),
+        const SizedBox(width: 8),
+        Expanded(child: _institutionCountCard('Veli', institutionParents.length, Icons.family_restroom_outlined)),
+      ]),
+      const SizedBox(height: 14),
+      Card(child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('ÖĞRENCİ YÖNETİMİ', style: TextStyle(fontWeight: FontWeight.w900, color: navy)),
+          const SizedBox(height: 8),
+          if (institutionStudents.isEmpty)
+            const Text('Henüz kuruma kayıtlı öğrenci yok.', style: TextStyle(color: Colors.blueGrey))
+          else
+            ...institutionStudents.map((student) => ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const CircleAvatar(child: Icon(Icons.school_outlined)),
+              title: Text(student['display_name']?.toString() ?? 'İsimsiz öğrenci'),
+              subtitle: Text(student['exam_goal']?.toString() ?? 'Sınav hedefi belirtilmedi'),
+            )),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _studentExcelLoading ? null : _addSingleInstitutionStudent,
+            icon: const Icon(Icons.person_add_alt_1),
+            label: const Text('Tek öğrenci ekle'),
+          ),
+          FilledButton.icon(
+            onPressed: _studentExcelLoading ? null : _pickAndPreviewStudentExcel,
+            icon: const Icon(Icons.file_upload_outlined),
+            label: const Text('Excel’den toplu öğrenci aktar'),
+          ),
+        ]),
+      )),
+      const SizedBox(height: 10),
+      Card(child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('KOÇ YÖNETİMİ', style: TextStyle(fontWeight: FontWeight.w900, color: navy)),
+          const SizedBox(height: 8),
+          if (institutionCoaches.isEmpty)
+            const Text('Henüz kuruma kayıtlı koç yok.', style: TextStyle(color: Colors.blueGrey))
+          else
+            ...institutionCoaches.map((coach) => ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+              title: Text(coach['display_name']?.toString() ?? 'İsimsiz koç'),
+              subtitle: const Text('Kurum koçu'),
+            )),
+          OutlinedButton.icon(
+            onPressed: _assignInstitutionStudent,
+            icon: const Icon(Icons.link),
+            label: const Text('Öğrenciyi koça ata'),
+          ),
+        ]),
+      )),
+      const SizedBox(height: 10),
+      Card(child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Expanded(child: Text('SINIF VE ŞUBE YÖNETİMİ', style: TextStyle(fontWeight: FontWeight.w900, color: navy))),
+            TextButton.icon(onPressed: _createInstitutionClass, icon: const Icon(Icons.add), label: const Text('Sınıf ekle')),
+          ]),
+          if (institutionClasses.isEmpty)
+            const Text('Henüz sınıf oluşturulmamış.', style: TextStyle(color: Colors.blueGrey))
+          else
+            ...institutionClasses.map((item) => ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.class_outlined, color: blue),
+              title: Text(item['name']?.toString() ?? 'Sınıf'),
+              subtitle: Text('${item['grade_level'] ?? ''} ${item['section'] ?? ''} · ${item['academic_year']}\n${item['student_count']} öğrenci · ${item['coach_count']} koç'),
+              isThreeLine: true,
+              trailing: IconButton(
+                tooltip: 'Sınıf üyelerini yönet',
+                onPressed: () => _manageInstitutionClassMembers(item),
+                icon: const Icon(Icons.group_add_outlined, color: blue),
+              ),
+            )),
+        ]),
+      )),
+      const SizedBox(height: 10),
+      Card(child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('VELİ VE EŞLEŞTİRME', style: TextStyle(fontWeight: FontWeight.w900, color: navy)),
+          const SizedBox(height: 8),
+          Text('${institutionParents.length} kayıtlı veli'),
+          OutlinedButton.icon(
+            onPressed: _assignGuardianStudent,
+            icon: const Icon(Icons.family_restroom),
+            label: const Text('Veli-öğrenci eşleştir'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _assignInstitutionStudent,
+            icon: const Icon(Icons.person_add_alt_1),
+            label: const Text('Öğrenciyi koça ata'),
+          ),
+          if (institutionAssignments.isNotEmpty) ...[
+            const Divider(),
+            const Text('Aktif öğrenci-koç eşleşmeleri', style: TextStyle(fontWeight: FontWeight.w800)),
+            ...institutionAssignments.map((assignment) {
+              final coachMatches = institutionCoaches.where((row) => row['id'] == assignment['coach_user_id']).toList();
+              final studentMatches = institutionStudents.where((row) => row['id'] == assignment['student_user_id']).toList();
+              final coachName = coachMatches.isEmpty ? 'Koç' : (coachMatches.first['display_name'] as String? ?? 'Koç');
+              final studentName = studentMatches.isEmpty ? 'Öğrenci' : (studentMatches.first['display_name'] as String? ?? 'Öğrenci');
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.link, color: blue),
+                title: Text(studentName),
+                subtitle: Text('Koç: $coachName'),
+                trailing: IconButton(
+                  tooltip: 'Atamayı sonlandır',
+                  icon: const Icon(Icons.link_off, color: Colors.redAccent),
+                  onPressed: () => _endInstitutionAssignment(assignment['id'] as String),
+                ),
+              );
+            }),
+          ],
+        ]),
+      )),
+      const SizedBox(height: 10),
+      Card(child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('SON DAVETLER', style: TextStyle(fontWeight: FontWeight.w900, color: navy)),
+          if (institutionInvites.isEmpty)
+            const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Henüz oluşturulmuş davet yok.', style: TextStyle(color: Colors.blueGrey)))
+          else
+            ...institutionInvites.take(8).map((invite) {
+              final labels = {'student': 'Öğrenci', 'coach': 'Koç', 'parent': 'Veli', 'institution_admin': 'Kurum yöneticisi'};
+              final statuses = {'active': 'Aktif', 'redeemed': 'Kullanıldı', 'expired': 'Süresi doldu', 'revoked': 'İptal edildi'};
+              final status = invite['status']?.toString() ?? 'active';
+              final created = DateTime.tryParse(invite['created_at']?.toString() ?? '')?.toLocal();
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.vpn_key_outlined, color: blue),
+                title: Text('${labels[invite['role']] ?? invite['role']} daveti'),
+                subtitle: Text('${statuses[status] ?? status} · ${created == null ? 'Tarih yok' : '${created.day}.${created.month}.${created.year}'}'),
+                trailing: status == 'active' ? IconButton(
+                  tooltip: 'Daveti iptal et',
+                  icon: const Icon(Icons.block_outlined, color: Colors.redAccent),
+                  onPressed: () => _revokeInstitutionInvite(invite),
+                ) : null,
+              );
+            }),
+        ]),
+      )),
+      if (institutionLoading)
+        const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
+    ],
+  );
+
+  Widget _institutionCountCard(String label, int count, IconData icon) => Card(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+      child: Column(children: [
+        Icon(icon, color: blue),
+        const SizedBox(height: 6),
+        Text('$count', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: navy)),
+        Text(label, style: const TextStyle(color: Colors.blueGrey, fontSize: 12)),
+      ]),
+    ),
+  );
+
   Widget _coachPreview() => ListView(
     padding: const EdgeInsets.all(16),
     children: [
-      if (widget.initialRole == 'coach' || widget.initialRole == 'institution_admin') ...[
+      if (widget.initialRole == 'coach') ...[
         Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(gradient: const LinearGradient(colors: [navy, blue]), borderRadius: BorderRadius.circular(24)), child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Icon(Icons.supervisor_account, color: Colors.white, size: 32),
           SizedBox(height: 12),
