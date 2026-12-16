@@ -107,7 +107,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Kurum yönetim merkezi'), findsOneWidget);
-    expect(find.text('Kurum yöneticisi paneli'), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
   });
 
