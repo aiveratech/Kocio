@@ -161,7 +161,7 @@ void main() {
     expect(find.text('VELİ GELİŞİM MERKEZİ'), findsOneWidget);
     expect(find.text('Öğrencilerim'), findsOneWidget);
     expect(find.text('Henüz bağlı öğrenci yok'), findsOneWidget);
-    expect(find.text('Öğrenci bağlantısı ekle'), findsOneWidget);
+    expect(find.text('Öğrenci bağlantısı ekle'), findsNWidgets(2));
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('Ana sayfa'), findsNothing);
     expect(find.text('Planım'), findsNothing);
